@@ -1,16 +1,19 @@
-name: Native WordPress ZIP qualification
+name: PRS-53 isolated integrated investigation
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: prs-lab-pr53-integrated
+  cancel-in-progress: false
+
 jobs:
   authentic-zip:
-    name: Native GF and Bulk Download ZIP integrity
+    name: PRS-53 synthetic exact-source lab
+    if: github.repository == 'rezahh107/GF-Bulk-Rename-Counter' && github.ref == 'refs/heads/prs-lab/pr53/integrated' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     services:
@@ -42,17 +45,22 @@ jobs:
       - name: Check out the exact proposed head
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 0 # Needed only for the pinned pre-EXT-001 rollback lifecycle test.
+          fetch-depth: 0 # Required for exact-source ancestor and delta checks.
 
       - name: Verify exact target and canonical source checks
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "rezahh107/GF-Bulk-Rename-Counter"
-          test "$(git rev-parse HEAD)" = "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
           echo "Checked out target HEAD: $(git rev-parse HEAD)"
+          target=60ba954171e4ac6619e585226f1bf29855fcd95d
+          git merge-base --is-ancestor "$target" HEAD
+          test "$(git diff --name-only "$target" HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/native-zip-integration.yml tests/prs-lab/pr53-integrated.py | LC_ALL=C sort)"
+          test "$(git hash-object tests/prs-lab/pr53-integrated.py)" = cd00aa7d0875227e368fc15e7e17616299de389a
+          echo "Exact product source: $target; lab commit: $(git rev-parse HEAD)"
           mkdir -p "$BRC_WP_PATH" "$BRC_LAB_DIR" "$BRC_LAB_DIR/reports"
           chmod 700 "$BRC_LAB_DIR"
 
@@ -62,16 +70,6 @@ jobs:
           php-version: '8.2.34'
           coverage: none
           extensions: mysqli, zip
-
-      - name: Run existing canonical source verification
-        run: |
-          set -euo pipefail
-          # setup-php provisions the current 8.2 patch even for a requested
-          # historical patch release; preserve the PHP 8.2 runtime contract.
-          php -r 'echo "CI PHP runtime: ", PHP_VERSION, PHP_EOL; exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 2 ? 0 : 1);'
-          php -r 'if (!extension_loaded("zip") || !extension_loaded("mysqli")) exit(1);'
-          php tests/verify.php
-          python3 tests/production-candidate/test-buffer-guard.py
 
       - name: Install WordPress 6.8.3 and checksum-verified WP-CLI
         shell: bash
@@ -126,524 +124,28 @@ jobs:
           echo "Installed BulkDownload.php upstream Git blob: $(git hash-object "$host_source")" | tee -a "$BRC_LAB_DIR/reports/package-identities.txt"
           echo "Installed BulkDownload.php sha256: $(sha256sum "$host_source" | cut -d' ' -f1)" | tee -a "$BRC_LAB_DIR/reports/package-identities.txt"
 
-      - name: Build real installable target ZIP and assert its source binding
+      - name: Verify runtime and install only exact PR production files
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/release/release.py build --output-dir "$BRC_LAB_DIR/target-package" --expected-head "$(git rev-parse HEAD)"
-          target_version="$(python3 scripts/release/release.py version)"
-          zip="$BRC_LAB_DIR/target-package/gf-bulk-rename-counter-$target_version.zip"
-          python3 scripts/release/release.py validate --zip "$zip" --checksum "$zip.sha256" --manifest "$zip.manifest.json" --expected-head "$(git rev-parse HEAD)"
-          echo "BRC_TARGET_ZIP=$zip" >> "$GITHUB_ENV"
-          echo "BRC_TARGET_VERSION=$target_version" >> "$GITHUB_ENV"
-
-      - name: Activate real dependencies and install the generated target ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin activate gravityforms bulk-download-for-gravity-forms
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin install "$BRC_TARGET_ZIP" --activate
-          for spec in "gravityforms 3.1.1.1" "bulk-download-for-gravity-forms 4.2.0" "gf-bulk-rename-counter $BRC_TARGET_VERSION"; do
+          php -r 'if (!extension_loaded("zip") || !extension_loaded("mysqli") || PHP_MAJOR_VERSION !== 8 || PHP_MINOR_VERSION !== 2) exit(1); echo "PHP ", PHP_VERSION, PHP_EOL;'
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" core verify-checksums --version=6.8.3
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" config set WP_HTTP_BLOCK_EXTERNAL true --raw
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" config set DISABLE_WP_CRON true --raw
+          dest="$BRC_WP_PATH/wp-content/plugins/gf-bulk-rename-counter"
+          mkdir -p "$dest"
+          git archive 60ba954171e4ac6619e585226f1bf29855fcd95d gf-bulk-rename-counter.php includes languages readme.txt uninstall.php | tar -xf - -C "$dest"
+          test "$(git hash-object "$dest/includes/class-recent_download.php")" = b692c61e682ef973229f7034287ba82bf978ccec
+          test "$(git hash-object "$dest/includes/class-flat_zip_download.php")" = d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin activate gravityforms bulk-download-for-gravity-forms gf-bulk-rename-counter
+          for spec in "gravityforms 3.1.1.1" "bulk-download-for-gravity-forms 4.2.0" "gf-bulk-rename-counter 2.3.3"; do
             read -r slug expected <<< "$spec"
-            version="$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get "$slug" --field=version)"
-            test "$version" = "$expected"
+            test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get "$slug" --field=version)" = "$expected"
             test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get "$slug" --field=status)" = active
-            echo "$slug activated: $version"
           done
-
-      - name: Provision synthetic GF fixtures and prove hook reachability
+      - name: Exercise five unresolved predicates (synthetic data, no exported artifacts)
         shell: bash
         run: |
           set -euo pipefail
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/setup.php
-          test -s "$BRC_LAB_DIR/manifest.json"
-
-      - name: Inspect persisted GF counter and fresh native filename filtering
-        shell: bash
-        run: |
-          set -euo pipefail
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/probe.php
-
-      - name: Exercise authenticated native single-entry HTTP download
-        shell: bash
-        run: |
-          set -euo pipefail
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/create-http-auth.php
-          # Serve the installed site from its actual document root. The
-          # WP-CLI server router returned HTML for /brc-wordpress/ script
-          # URLs while / was the configured WordPress site URL.
-          php -S 127.0.0.1:8080 -t "$BRC_WP_PATH" >"$BRC_LAB_DIR/http-server.log" 2>&1 &
-          for i in $(seq 1 30); do
-            if curl -fsS "$BRC_BASE_URL/wp-login.php" -o /dev/null; then break; fi
-            sleep 1
-          done
-          url="$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["url"];' "$BRC_LAB_DIR/auth.json")"
-          unauth="$(curl -sS -o "$BRC_LAB_DIR/unauthorized-response" -w '%{http_code}' "$url")"
-          echo "Anonymous download HTTP status: $unauth"
-          if test "$unauth" = 200 && file "$BRC_LAB_DIR/unauthorized-response" | grep -qi 'Zip archive'; then
-            echo "FAIL: anonymous ZIP download" >&2
-            exit 1
-          fi
-          authenticated_status="$(curl -sS -D "$BRC_LAB_DIR/http-headers" --cookie "$BRC_LAB_DIR/auth.cookies" -o "$BRC_LAB_DIR/single.zip" -w '%{http_code}' "$url")"
-          echo "Authenticated download HTTP status: $authenticated_status"
-          grep -Ei '^(HTTP/|Content-Type:|Content-Disposition:|Location:)' "$BRC_LAB_DIR/http-headers" || true
-          echo "Response size: $(stat -c '%s' "$BRC_LAB_DIR/single.zip")"
-          if test "$authenticated_status" != 200 || ! grep -qi 'Content-Disposition: attachment;' "$BRC_LAB_DIR/http-headers"; then
-            echo "FAIL: authenticated native response was not a ZIP" >&2
-            tail -n 25 "$BRC_LAB_DIR/http-server.log" >&2
-            exit 1
-          fi
-          php tests/integration/assert-zip.php "$BRC_LAB_DIR/manifest.json" single "$BRC_LAB_DIR/single.zip" | tee "$BRC_LAB_DIR/reports/single.json"
-
-      - name: Exercise native GF bulk action ZIPs (no fake handler)
-        shell: bash
-        run: |
-          set -euo pipefail
-          for scenario in shared multiple collision_attempt sanitized_equal multi_entry_files custom_folder_mixed host_folder_collision independent_form_a independent_form_b default_equal_entries default_equal_within_entry entry_folder_equal_entries entry_folder_equal_within_entry shared_sanitized_upload_collision entry_folder_mixed_multi; do
-            BRC_SCENARIO="$scenario" php "$BRC_WP_CLI" --quiet --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/download.php > "$BRC_LAB_DIR/$scenario.zip"
-            php tests/integration/assert-zip.php "$BRC_LAB_DIR/manifest.json" "$scenario" "$BRC_LAB_DIR/$scenario.zip" | tee "$BRC_LAB_DIR/reports/$scenario.json"
-          done
-
-      - name: Reproduce native host-only folder collision without the target plugin
-        shell: bash
-        run: |
-          set -euo pipefail
-          # This changes only disposable CI WordPress plugin activation state.
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin deactivate gf-bulk-rename-counter
-          test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get gf-bulk-rename-counter --field=status)" = inactive
-          BRC_SCENARIO=host_folder_collision BRC_HOST_ONLY=1 php "$BRC_WP_CLI" --quiet --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/download.php > "$BRC_LAB_DIR/host-only.zip"
-          php tests/integration/assert-zip.php "$BRC_LAB_DIR/manifest.json" host_folder_collision "$BRC_LAB_DIR/host-only.zip" | tee "$BRC_LAB_DIR/reports/host-only.json"
-          # Prove the native host result is identical with and without the
-          # target filter; do not assert that the observed loss is acceptable.
-          php -r '
-            $a = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
-            $b = json_decode(file_get_contents($argv[2]), true, 512, JSON_THROW_ON_ERROR);
-            if ($a["state"] !== "NATIVE_ZIP_INTEGRITY_VIOLATION_OBSERVED" ||
-                $b["state"] !== "NATIVE_ZIP_INTEGRITY_VIOLATION_OBSERVED" ||
-                $a["members"] !== $b["members"] ||
-                $a["count"] !== 1 || $b["count"] !== 1 ||
-                $a["required_source_count"] !== 2 || $b["required_source_count"] !== 2) {
-                fwrite(STDERR, "Host-only / target-enabled ZIP behavior differs\n");
-                exit(1);
-            }
-            echo "Host-only and target-enabled native ZIP payloads match\n";
-          ' "$BRC_LAB_DIR/reports/host_folder_collision.json" "$BRC_LAB_DIR/reports/host-only.json"
-          # Configuration-only mitigation independent of the target filter.
-          for scenario in default_equal_entries entry_folder_equal_entries; do
-            BRC_SCENARIO="$scenario" BRC_HOST_ONLY=1 php "$BRC_WP_CLI" --quiet --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/download.php > "$BRC_LAB_DIR/host-only-$scenario.zip"
-            php tests/integration/assert-zip.php "$BRC_LAB_DIR/manifest.json" "$scenario" "$BRC_LAB_DIR/host-only-$scenario.zip" | tee "$BRC_LAB_DIR/reports/host-only-$scenario.json"
-            php -r '
-              $a = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
-              $b = json_decode(file_get_contents($argv[2]), true, 512, JSON_THROW_ON_ERROR);
-              if ($a["state"] !== "PASS_NATIVE_ZIP" ||
-                  $b["state"] !== "PASS_NATIVE_ZIP" ||
-                  $a["members"] !== $b["members"] ||
-                  $a["count"] !== 2 || $b["count"] !== 2) {
-                  fwrite(STDERR, "Host-only configuration conservation mismatch\\n"); exit(1);
-              }
-              echo "PASS host-only configuration source conservation\\n";
-            ' "$BRC_LAB_DIR/reports/$scenario.json" "$BRC_LAB_DIR/reports/host-only-$scenario.json"
-          done
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin activate gf-bulk-rename-counter
-          test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get gf-bulk-rename-counter --field=status)" = active
-
-      - name: Falsify exact diagnostic gate against real source bytes
-        shell: bash
-        run: |
-          set -euo pipefail
-          for scenario in host_folder_collision default_equal_within_entry entry_folder_equal_within_entry shared_sanitized_upload_collision; do
-            python3 tests/integration/falsify-zip.py \
-              "$BRC_LAB_DIR/manifest.json" \
-              "$BRC_LAB_DIR/$scenario.zip" \
-              tests/integration/assert-zip.php "$scenario"
-          done
-
-      - name: Verify original WordPress uploads and Gravity Forms entries
-        shell: bash
-        run: |
-          set -euo pipefail
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/verify-sources.php
-          echo 'Original uploads and GF values verified unchanged on authentic runtime.'
-
-      - name: Qualify independent flat-ZIP action in genuine WordPress
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Install only LAB-specific pagination helper; the actual implementation
-          # comes exclusively from the already installed release-allowlisted GFBRC ZIP.
-          mkdir -p "$BRC_WP_PATH/wp-content/mu-plugins"
-          cp tests/production-candidate/LabPaging.php "$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-lab-paging.php"
-          php -l tests/production-candidate/LabPaging.php
-          php tests/production-candidate/version-contract.php
-          php -l tests/production-candidate/prepare.php
-          php -l tests/production-candidate/auth.php
-          php -l tests/production-candidate/plans.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/prepare.php
-          # Source identity and schema semantics checked against the unchanged
-          # pinned Bulk Download 4.2.0 distribution, not a synthetic host stub.
-          test "$(grep -Fc "gform_get_meta( (int) \$entry_id, 'bdfgf_deleted_file_urls' )" "$BRC_WP_PATH/wp-content/plugins/bulk-download-for-gravity-forms/lib/Actions/BulkDownload.php")" -ge 1
-          test "$(grep -Fc "gform_update_meta( \$entry_id, 'bdfgf_deleted_file_urls', \$deleted_urls )" "$BRC_WP_PATH/wp-content/plugins/bulk-download-for-gravity-forms/lib/Actions/BulkDelete.php")" -ge 1
-          test "$(grep -Fc "gform_update_meta( \$entry_id, 'bdfgf_files_deleted', true )" "$BRC_WP_PATH/wp-content/plugins/bulk-download-for-gravity-forms/lib/Actions/BulkDelete.php")" -ge 1
-          echo "PASS_PINNED_HOST_DELETE_SCHEMA_SOURCE_CONTRACT"
-          php -l tests/production-candidate/legacy-parity.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/legacy-parity.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/plans.php
-          # Reuse the exact 8080 server + cookie pair that already delivered
-          # the authenticated native single-entry HTTP ZIP above.
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/auth.php
-          curl -fsS "$BRC_BASE_URL/wp-login.php" -o /dev/null
-          if ! python3 tests/production-candidate/verify-http.py "$BRC_LAB_DIR"; then
-            echo "Independent HTTP request failed; redacted server diagnostics:" >&2
-            grep -E "IFZ_HTTP_DIAGNOSTIC|PHP Fatal|Uncaught" "$BRC_LAB_DIR/http-server.log" | tail -n 30 >&2 || true
-            python3 -c 'from pathlib import Path; p=Path("/tmp/brc-lab/one.body"); b=p.read_text(errors="replace"); a=b.lower().find("<body"); print("Body error:",b[a:a+900] if a>=0 else b[-1200:])' >&2 || true
-            exit 1
-          fi
-          # Exercise the same installed candidate through genuine authenticated
-          # WordPress HTTP requests with real removable and non-removable stacks.
-          python3 tests/production-candidate/verify-buffer-http.py "$BRC_LAB_DIR"
-          python3 tests/selection-qualification/verify-global-http.py "$BRC_LAB_DIR"
-          # Cross-check an independent source-manifest-derived occurrence
-          # multiset, not solely the prototype's own filename plan.
-          for scenario in one n99 n100 n101 multiple shared sanitized_equal multi_entry_files host_folder_collision zero_counter empty_counter repeated_physical previously_deleted; do
-            python3 tests/production-candidate/assert-zip.py \
-              "$BRC_LAB_DIR/manifest.json" \
-              "$BRC_LAB_DIR/independent.json" \
-              "$scenario" "$BRC_LAB_DIR/$scenario.body"
-          done
-
-          # A real browser selects an actual Gravity Forms Entry row, clicks
-          # the custom item in the native bulk dropdown, and saves its ZIP.
-          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          test -n "$chrome"
-          BRC_CHROME="$chrome" npm --version
-          npm install --no-save --ignore-scripts --no-audit --package-lock=false playwright-core@1.55.0
-          # Qualification-only native GF source and browser selection discovery.
-          # Installed GF 3.1.1.1 is checksum-pinned above. Avoid inventing form
-          # search/filter semantics from our own checkbox collection.
-          grep -nEi 'select_all|select all entries|select_all_entries|select_all_leads|all_leads' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php" | head -n 45 || true
-          grep -n 'search_criteria' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php" | head -n 65 || true
-          sed -n '1490,1550p' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php"
-          sed -n '780,860p' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php"
-          grep -RIn --include='*.php' --include='*.js' 'all_entries' "$BRC_WP_PATH/wp-content/plugins/gravityforms" | head -n 60 || true
-          grep -RIn --include='*.php' 'function.*get_search_criteria' "$BRC_WP_PATH/wp-content/plugins/gravityforms" | head -n 25 || true
-
-          node --check tests/selection-qualification/discover.cjs
-          BRC_CHROME="$chrome" node tests/selection-qualification/discover.cjs
-          BRC_CHROME="$chrome" node tests/production-candidate/browser.cjs
-          # Whole-form ALL: 503 active Entries, real native filter, browser ZIP,
-          # repeated receipt, exact hashes, NEW ACK independence and fail-closed POST.
-          php -l tests/production-candidate/all-fixture.php
-          node --check tests/production-candidate/all-browser.cjs
-          python3 -m py_compile tests/production-candidate/all-assert.py
-          BRC_CHROME="$chrome" node tests/production-candidate/all-browser.cjs
-          php -l tests/production-candidate/all-resource-check.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/all-resource-check.php
-          # Required GF/WordPress scripts must execute, not just appear in DOM.
-          node --check tests/production-candidate/script-fidelity.cjs
-          BRC_CHROME="$chrome" node tests/production-candidate/script-fidelity.cjs
-          php -l tests/production-candidate/verify-browser.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/verify-browser.php
-          test ! -e "$BRC_LAB_DIR/ifz-native-page-size"
-          # The HTTP process logs bounded resource measurements for the
-          # 24-file workload; no extra temporary ZIP copy is made.
-          grep 'GFBRC_CANDIDATE_RESOURCE_LAB ' "$BRC_LAB_DIR/http-server.log" | tail -n 3
-          php -l tests/production-candidate/faults.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/faults.php
-          php -l tests/production-candidate/verify-sources.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/verify-sources.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/verify-sources.php
-          echo 'Native Bulk Download unchanged; independent production implementation loaded from installable GFBRC ZIP.'
-
-      - name: Verify Recent N in real Gravity Forms and Chromium
-        shell: bash
-        run: |
-          set -euo pipefail
-          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          test -n "$chrome"
-          mu="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-recent-lab.php"
-          test ! -e "$mu"
-          mkdir -p "$(dirname "$mu")"
-          cp tests/production-candidate/recent-mu.php "$mu"
-          trap 'rm -f "$mu"' EXIT
-          BRC_CHROME="$chrome" node tests/production-candidate/recent-browser.cjs | tee "$BRC_LAB_DIR/reports/recent-browser.txt"
-          python3 tests/production-candidate/recent-assert.py "$BRC_LAB_DIR" | tee "$BRC_LAB_DIR/reports/recent-zip.txt"
-
-      - name: Falsify F-01 repaired ALL manifest against real GF file metadata and races
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Canonical shipped ZIP and repository source remain uninstrumented.
-          test "$(git hash-object includes/class-all_download.php)" = "4ca9969f7239bb6bbee6a9702a2c77a967045875"
-          test "$(git hash-object includes/class-flat_zip_download.php)" = "d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd"
-          if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)tests/qualification/'; then
-            echo 'Qualification harness was included in installable ZIP' >&2
-            exit 1
-          fi
-          # Verify the installed GF host supplies the in-request metadata cache
-          # being invalidated; the real postwrite deletion race is the behavior gate.
-          grep -Fq '$_gform_lead_meta' "$BRC_WP_PATH/wp-content/plugins/gravityforms/forms_model.php"
-          php -l tests/qualification/all-entry-file-race.php
-          python3 -m py_compile tests/qualification/all-race-instrument.py tests/qualification/all-race-repair-assert.py
-          node --check tests/qualification/all-race-repair-browser.cjs
-          python3 tests/qualification/all-race-instrument.py apply
-          trap 'python3 tests/qualification/all-race-instrument.py restore' EXIT
-          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          test -n "$chrome"
-          BRC_CHROME="$chrome" node tests/qualification/all-race-repair-browser.cjs
-          test -s "$BRC_LAB_DIR/all-final-manifest-seconds.log"
-          python3 - <<'PY'
-          import pathlib, statistics
-          p=pathlib.Path('/tmp/brc-lab/all-final-manifest-seconds.log')
-          values=[float(s) for s in p.read_text().splitlines()]
-          assert len(values)>=5 and all(x>=0 for x in values), values
-          print('PASS_ACTUAL_PREHEADER_REVALIDATION_TIMING',
-                'calls=',len(values),
-                'min_seconds=',min(values),
-                'max_seconds=',max(values),
-                'median_seconds=',statistics.median(values),
-                'representative_source_bytes=',8*1048576)
-          PY
-          echo 'PASS_F01_GENUINE_WORDPRESS_GFBRC_ALL_POSTWRITE_PREHEADER_FALSIFICATION'
-          # Trap restores runtime bytes before remaining native host/NEW checks.
-
-      - name: Reproduce F-02 with genuine constrained temporary disk and HTTP ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git hash-object includes/class-all_download.php)" = "4ca9969f7239bb6bbee6a9702a2c77a967045875"
-          test "$(git hash-object includes/class-flat_zip_download.php)" = "d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd"
-          if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)tests/qualification/'; then
-            echo 'Test-only F-02 capacity harness leaked into canonical package' >&2
-            exit 1
-          fi
-          python3 -m py_compile tests/qualification/all-f02-real-disk.py tests/qualification/all-f02-capacity-assert.py
-          node --check tests/qualification/all-f02-capacity-browser.cjs
-          # /dev/shm is a bounded genuine tmpfs on the pinned Ubuntu runner.
-          # This step changes ONLY the disposable WP config/installed plugin,
-          # and returns both byte-for-byte even if a test fails.
-          trap 'python3 tests/qualification/all-f02-real-disk.py cleanup' EXIT
-          python3 tests/qualification/all-f02-real-disk.py setup
-          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          test -n "$chrome"
-          BRC_CHROME="$chrome" node tests/qualification/all-f02-capacity-browser.cjs
-          echo 'PASS_F02_REAL_TMPFS_HTTP_CAPACITY_REPRO_AND_RECOVERY'
-
-      - name: Qualify EXT-001 per-form settings and final browser ZIP downloads
-        shell: bash
-        run: |
-          set -euo pipefail
-          php -l tests/production-candidate/per-form-qualify.php
-          php -l tests/production-candidate/verify-per-form-browser.php
-          node --check tests/production-candidate/per-form-browser.cjs
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/per-form-qualify.php
-          php -l tests/production-candidate/admin-guidance-qualify.php
-          node --check tests/production-candidate/admin-guidance-browser.cjs
-          BRC_UI_PHASE=initial php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/admin-guidance-qualify.php
-          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          test -n "$chrome"
-          BRC_UI_PHASE=initial BRC_CHROME="$chrome" node tests/production-candidate/admin-guidance-browser.cjs
-          BRC_CHROME="$chrome" node tests/production-candidate/per-form-browser.cjs
-          BRC_UI_PHASE=configured php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/admin-guidance-qualify.php
-          BRC_UI_PHASE=configured BRC_CHROME="$chrome" node tests/production-candidate/admin-guidance-browser.cjs
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/verify-per-form-browser.php
-          # NEW ACK locale qualification on the REAL installed candidate with
-          # genuine first/duplicate server ACKs and final rendered aria-live.
-          php -l tests/production-candidate/localized-field-labels.php
-          node --check tests/production-candidate/new-ack-localization.cjs
-          BRC_EXPECT_LOCALE=en_US php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/localized-field-labels.php
-          BRC_EXPECT_LOCALE=en_US BRC_CHROME="$chrome" node tests/production-candidate/new-ack-localization.cjs
-          node --check tests/production-candidate/error-presentation-browser.cjs
-          BRC_EXPECT_LOCALE=en_US BRC_CHROME="$chrome" node tests/production-candidate/error-presentation-browser.cjs
-          # Canonical ZIP bytes, actual fa_IR WordPress pack and plugin MO loaded.
-          unzip -p "$BRC_TARGET_ZIP" gf-bulk-rename-counter/languages/gf-bulk-rename-counter-fa_IR.po |
-            cmp - languages/gf-bulk-rename-counter-fa_IR.po
-          unzip -p "$BRC_TARGET_ZIP" gf-bulk-rename-counter/languages/gf-bulk-rename-counter-fa_IR.mo |
-            cmp - languages/gf-bulk-rename-counter-fa_IR.mo
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" language core install fa_IR --activate
-          test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" option get WPLANG)" = "fa_IR"
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval 'if (get_locale() !== "fa_IR" || !is_rtl()) { throw new RuntimeException("Real fa_IR WordPress locale unavailable"); } echo "PASS_REAL_WP_FA_IR_LOCALE_ACTIVE\\n";'
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval 'if (__("File downloads and naming", "gf-bulk-rename-counter") !== "دانلود فایل‌ها و نام‌گذاری" || __("Confirm receipt and advance NEW", "gf-bulk-rename-counter") !== "تأیید دریافت و ثبت در سابقهٔ NEW") { throw new RuntimeException("Installed GFBRC fa_IR MO not loaded"); } echo "PASS_REAL_FA_IR_INSTALLED_ZIP_GETTEXT_LOADED\n";'
-          php -l tests/production-candidate/locale-zero-file-qualify.php
-          BRC_EXPECT_LOCALE=fa_IR php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/locale-zero-file-qualify.php
-          BRC_UI_PHASE=fa_ir BRC_CHROME="$chrome" node tests/production-candidate/admin-guidance-browser.cjs
-          BRC_EXPECT_LOCALE=fa_IR php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/localized-field-labels.php
-          BRC_EXPECT_LOCALE=fa_IR BRC_CHROME="$chrome" node tests/production-candidate/new-ack-localization.cjs
-          BRC_EXPECT_LOCALE=fa_IR BRC_CHROME="$chrome" node tests/production-candidate/error-presentation-browser.cjs
-          # Independent WP-CLI process: explicitly switch the active user-scoped
-          # locale to en_US and assert it before exercising the same real ZIP.
-          BRC_EXPECT_LOCALE=en_US php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/locale-zero-file-qualify.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" option update WPLANG en_US
-          php -l tests/production-candidate/windows-names-qualify.php
-          php -l tests/production-candidate/windows-names-verify.php
-          python3 -m py_compile tests/production-candidate/windows-names-http.py
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/windows-names-qualify.php
-          python3 tests/production-candidate/windows-names-http.py "$BRC_LAB_DIR"
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/windows-names-verify.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/integration/verify-sources.php
-
-      - name: Reject 501 Entry scopes and 501-field POSTs before sending ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          php -l tests/selection-qualification/limits.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/selection-qualification/limits.php
-          python3 -m py_compile tests/selection-qualification/verify-limits-http.py
-          python3 tests/selection-qualification/verify-limits-http.py "$BRC_LAB_DIR"
-
-      - name: Prove live server snapshot during actual GF membership changes
-        shell: bash
-        run: |
-          set -euo pipefail
-          php -l tests/selection-qualification/mutate.php
-          python3 -m py_compile tests/selection-qualification/verify-mutation-http.py
-          python3 tests/selection-qualification/verify-mutation-http.py "$BRC_LAB_DIR"
-
-      - name: Qualify documented GF Entry List hook versus independent ZIP selection (diagnostic)
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Actual GF 3.1.1.1 implementation: trace prepare_items, native filter,
-          # get_search_criteria and native bulk-action resolution at their true source.
-          gf="$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php"
-          grep -nE 'function (prepare_items|get_search_criteria|process_action)' "$gf"
-          grep -n 'gform_get_entries_args_entry_list' "$gf"
-          php -l tests/selection-qualification/hook-fixture.php
-          php -l tests/selection-qualification/hook-mu.php
-          node --check tests/selection-qualification/hook-browser.cjs
-          python3 -m py_compile tests/selection-qualification/hook-probe.py
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/selection-qualification/hook-fixture.php
-          cp tests/selection-qualification/hook-mu.php "$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-hook-qualification.php"
-          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          test -n "$chrome"
-          BRC_CHROME="$chrome" node tests/selection-qualification/hook-browser.cjs
-          python3 tests/selection-qualification/hook-probe.py "$BRC_LAB_DIR"
-          php -l tests/selection-qualification/negative-captures.php
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/selection-qualification/negative-captures.php
-          python3 -m py_compile tests/selection-qualification/repair-http.py
-          python3 tests/selection-qualification/repair-http.py "$BRC_LAB_DIR"
-          # The step measures and reports real divergence, but never mutates
-          # production code or treats a diagnostic workflow success as equivalence.
-          cat "$BRC_LAB_DIR/hook-result.json"
-          # Next, compare supported documented hook replay (A) against
-          # read-only capture of GF's final display args (B) on authentic HTTP.
-          rm "$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-hook-qualification.php"
-          cp tests/selection-qualification/method-mu.php \
-            "$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-method-qualification.php"
-          php -l tests/selection-qualification/method-mu.php
-          python3 -m py_compile tests/selection-qualification/method-test.py
-          python3 tests/selection-qualification/method-test.py "$BRC_LAB_DIR"
-
-      - name: Falsify NEW storage-engine and ACK metadata race controls
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Only the disposable installed PHP is momentarily instrumented;
-          # the authentic canonical release ZIP remains unchanged.
-          if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)(tests/qualification|qf-runtime|qf-meta)'; then
-            echo 'Qualification fixture leaked into release ZIP' >&2
-            exit 1
-          fi
-          php -l tests/qualification/qf-runtime-worker.php
-          php -l tests/qualification/qf-meta-probe.php
-          python3 -m py_compile tests/qualification/qf-runtime.py tests/qualification/qf-meta-lock.py
-          python3 tests/qualification/qf-runtime.py
-          python3 tests/qualification/qf-meta-lock.py
-          echo 'PASS_NEW_EXACT_GFP_META_LOCK_AND_SNAPSHOT_CONTRACT'
-
-      - name: Falsify status changes across actual NEW ACK commit boundary
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Runner-only barrier. Never include status worker or instrumentation
-          # in the canonical installable plugin ZIP.
-          if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)(tests/qualification|qf-status)'; then
-            echo 'Status qualification files leaked into distribution' >&2
-            exit 1
-          fi
-          php -l tests/qualification/qf-status-worker.php
-          python3 -m py_compile tests/qualification/qf-status-race.py
-          python3 tests/qualification/qf-status-race.py
-          echo 'PASS_REAL_PRODUCTION_ACK_STATUS_ROW_LOCK_BARRIER'
-
-      - name: Verify both settings across deactivate, update, rollback and explicit uninstall
-        shell: bash
-        run: |
-          set -euo pipefail
-          php -l tests/production-candidate/settings-lifecycle.php
-          lifecycle() {
-            GFBRC_LIFECYCLE_PHASE="$1" php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/settings-lifecycle.php
-          }
-          lifecycle seed
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin deactivate gf-bulk-rename-counter
-          lifecycle deactivated
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin activate gf-bulk-rename-counter
-          lifecycle reactivated
-          # Reinstall the same exact canonical PR-Head ZIP: ordinary file update
-          # must not invoke uninstall.php or clear either stored option.
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin install "$BRC_TARGET_ZIP" --force --activate
-          lifecycle updated
-
-          # Authentic old source from merged pre-EXT-001 main. This disposable
-          # rollback archive is only a lab input; it is NOT the release artifact.
-          rollback_sha=6f482ac4204136cd8e3a833e7b9c4ced7d0ddccc
-          git cat-file -e "$rollback_sha^{commit}"
-          temp="$(mktemp -d)"
-          git archive --format=tar --prefix=gf-bulk-rename-counter/ "$rollback_sha" -- \
-            gf-bulk-rename-counter.php \
-            includes/class-rename_handler.php includes/class-settings_page.php \
-            includes/class-flat_zip_download.php \
-            languages/gf-bulk-rename-counter.pot readme.txt uninstall.php | tar -xf - -C "$temp"
-          ( cd "$temp" && zip -qr "$BRC_LAB_DIR/rollback-before-ext001.zip" gf-bulk-rename-counter )
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin install "$BRC_LAB_DIR/rollback-before-ext001.zip" --force --activate
-          git show "$rollback_sha:gf-bulk-rename-counter.php" > "$temp/old-main.php"
-          cmp "$temp/old-main.php" "$BRC_WP_PATH/wp-content/plugins/gf-bulk-rename-counter/gf-bulk-rename-counter.php"
-          lifecycle rolled_back
-
-          # Restore reviewed installable ZIP before running real WP uninstall.
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin install "$BRC_TARGET_ZIP" --force --activate
-          lifecycle restored
-          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin deactivate gf-bulk-rename-counter
-          lifecycle uninstall
-          rm -rf "$temp"
-          echo "PASS_WP_AUTHENTIC_UPDATE_ROLLBACK_AND_UNINSTALL_SCOPE"
-
-      - name: Preserve browser source-response fidelity diagnostics
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: native-script-fidelity-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: warn
-          retention-days: 14
-          path: |
-            /tmp/brc-lab/reports/native-script-fidelity.json
-            /tmp/brc-lab/reports/qf-runtime-results.json
-            /tmp/brc-lab/reports/qf-meta-lock-results.json
-            /tmp/brc-lab/reports/qf-status-ack-cutoff.json
-            /tmp/brc-lab/reports/package-identities.txt
-            /tmp/brc-lab/reports/recent-browser.txt
-            /tmp/brc-lab/reports/recent-zip.txt
-            /tmp/brc-lab/reports/ui-polish/*.png
-
-      - name: Summarize qualification evidence
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo '## Native ZIP qualification (not production equivalence)'
-            echo "PR HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
-            echo
-            if test -s "$BRC_LAB_DIR/reports/package-identities.txt"; then
-              cat "$BRC_LAB_DIR/reports/package-identities.txt"
-            else
-              echo 'Dependency acquisition/identity NOT_PROVEN'
-            fi
-            echo
-            for scenario in single shared multiple collision_attempt sanitized_equal multi_entry_files custom_folder_mixed host_folder_collision independent_form_a independent_form_b default_equal_entries default_equal_within_entry entry_folder_equal_entries entry_folder_equal_within_entry shared_sanitized_upload_collision entry_folder_mixed_multi host-only host-only-default_equal_entries host-only-entry_folder_equal_entries; do
-              if test -s "$BRC_LAB_DIR/reports/$scenario.json"; then
-                echo "$scenario: genuine ZIP integrity assertion executed (diagnostic collisions are NOT successful integrity results)"
-                cat "$BRC_LAB_DIR/reports/$scenario.json"
-              else
-                echo "$scenario: NOT_PROVEN"
-              fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 -m py_compile tests/prs-lab/pr53-integrated.py
+          env -i PATH="$PATH" BRC_WP_PATH="$BRC_WP_PATH" BRC_WP_CLI="$BRC_WP_CLI" BRC_LAB_DIR="$BRC_LAB_DIR" BRC_BASE_URL="$BRC_BASE_URL" python3 tests/prs-lab/pr53-integrated.py
