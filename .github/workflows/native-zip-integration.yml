@@ -59,7 +59,7 @@ jobs:
           target=60ba954171e4ac6619e585226f1bf29855fcd95d
           git merge-base --is-ancestor "$target" HEAD
           test "$(git diff --name-only "$target" HEAD | LC_ALL=C sort)" = "$(printf '%s\n' .github/workflows/native-zip-integration.yml tests/prs-lab/pr53-integrated.py | LC_ALL=C sort)"
-          test "$(git hash-object tests/prs-lab/pr53-integrated.py)" = cd00aa7d0875227e368fc15e7e17616299de389a
+          test "$(git hash-object tests/prs-lab/pr53-integrated.py)" = 32e0501eeaa734635d6202971afc4f5e9a44e7bc
           echo "Exact product source: $target; lab commit: $(git rev-parse HEAD)"
           mkdir -p "$BRC_WP_PATH" "$BRC_LAB_DIR" "$BRC_LAB_DIR/reports"
           chmod 700 "$BRC_LAB_DIR"
@@ -143,7 +143,7 @@ jobs:
             test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get "$slug" --field=version)" = "$expected"
             test "$(php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin get "$slug" --field=status)" = active
           done
-      - name: Exercise five unresolved predicates (synthetic data, no exported artifacts)
+      - name: Exercise only unresolved token concurrency (synthetic data, no exported artifacts)
         shell: bash
         run: |
           set -euo pipefail

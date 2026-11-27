@@ -74,8 +74,14 @@ $start=microtime(true); $free=disk_free_space(get_temp_dir()); $temp_peak=0;
 add_filter('query',static function($sql)use(&$temp_peak){if(str_starts_with(ltrim($sql),'START TRANSACTION WITH CONSISTENT SNAPSHOT')){clearstatcache(true);$bytes=0;foreach(glob(get_temp_dir().'gfbrc-independent-flat*')?:[] as $p)$bytes+=filesize($p)?:0;$temp_peak=max($temp_peak,$bytes);}return $sql;},5);
 register_shutdown_function(static function()use($root,$case,$start,$free,&$temp_peak){$files=glob(get_temp_dir().'gfbrc-independent-flat*')?:[];$p="$root/metric-$case.json";file_put_contents($p.'.tmp',json_encode(['ms'=>round((microtime(true)-$start)*1000,2),'peak_bytes'=>memory_get_peak_usage(true),'disk_delta'=>$free-disk_free_space(get_temp_dir()),'temp_bytes_at_snapshot'=>$temp_peak,'temp_files'=>count($files)]));rename($p.'.tmp',$p);});
 $wait=static function($name)use($root){file_put_contents("$root/ready-$name",'ready');$end=microtime(true)+20;while(!is_file("$root/go-$name")){if(microtime(true)>$end)throw new RuntimeException('PRS barrier timeout');usleep(20000);}};
-if(in_array($case,['token-a','token-b'],true)) {
-    $seal=$_POST['recent_seal']??''; if(is_string($seal)&&preg_match('/^[a-f0-9]{64}$/D',$seal)) add_action('delete_transient_gfbrc_recent_'.$seal,static function()use($wait,$case){$wait($case);},0);
+if(preg_match('/^token-[ab]-[0-9]+$/D',$case)) {
+    $seal=$_POST['recent_seal']??'';
+    if(is_string($seal)&&preg_match('/^[a-f0-9]{64}$/D',$seal)) {
+        $key='gfbrc_recent_'.$seal;
+        add_filter('transient_'.$key,static function($value)use($root,$case){file_put_contents("$root/read-$case",$value==='ready'?'ready':'not-ready');return $value;},PHP_INT_MAX);
+        add_action('delete_transient_'.$key,static function()use($wait,$case,$root){file_put_contents("$root/pid-$case",(string)getmypid());$wait($case);},0);
+        add_action('deleted_transient',static function($name)use($key,$root,$case){if($name===$key)file_put_contents("$root/deleted-$case",'yes');});
+    }
 }
 if(str_starts_with($case,'rule-')||in_array($case,['fault-final','fault-writer'],true)) {
     $begins=0;$changed=false;
@@ -107,10 +113,17 @@ report('setup',**run('setup')); d=json.loads((root/'state.json').read_text()); c
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-server=subprocess.Popen(['php','-d','memory_limit=256M','-d','max_execution_time=60','-S','127.0.0.1:8080','-t',str(wp)],env=env|{'PHP_CLI_SERVER_WORKERS':'4'},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-def req(route,data,case):
-    t=time.monotonic(); r=urllib.request.Request(base+'/wp-admin/'+route,urllib.parse.urlencode(data).encode(),{'Cookie':cookies,'X-PRS-Case':case},method='POST')
-    try: f=opener.open(r,timeout=90)
+def start_server(port):
+    return subprocess.Popen(['php','-d','memory_limit=256M','-d','max_execution_time=60','-S',f'127.0.0.1:{port}','-t',str(wp)],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+def stop_server(process):
+    if process.poll() is None: os.killpg(process.pid,signal.SIGTERM); process.wait(timeout=10)
+server=start_server(8080)
+def req(route,data,case,origin=None):
+    origin=origin or base
+    require(origin in (base,'http://127.0.0.1:8081'),'loopback origin')
+    t=time.monotonic(); r=urllib.request.Request(origin+'/wp-admin/'+route,urllib.parse.urlencode(data).encode(),{'Cookie':cookies,'X-PRS-Case':case},method='POST')
+    local_opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    try: f=local_opener.open(r,timeout=90)
     except urllib.error.HTTPError as e: f=e
     with f: return f.status,f.headers.get('Content-Type',''),f.read(),round((time.monotonic()-t)*1000,2)
 def prep(form,n,case):
@@ -118,7 +131,7 @@ def prep(form,n,case):
     return r,json.loads(r[2])
 def ready(form,n,case):
     r,p=prep(form,n,case); require(r[0]==200 and p.get('success') and 'token' in p['data'],'preview '+case); return p['data']
-def download(form,n,p,case): return req('admin-post.php',{'action':'gfbrc_flat_zip_download','form_id':form,'recent_n':n,'_wpnonce':d['nonces'][str(form)],'selection_mode':'recent_n','recent_token':p['token'],'recent_seal':p['seal']},case)
+def download(form,n,p,case,origin=None): return req('admin-post.php',{'action':'gfbrc_flat_zip_download','form_id':form,'recent_n':n,'_wpnonce':d['nonces'][str(form)],'selection_mode':'recent_n','recent_token':p['token'],'recent_seal':p['seal']},case,origin)
 def archive(r):
     if r[0]!=200 or 'application/zip' not in r[1]: return None
     with zipfile.ZipFile(io.BytesIO(r[2])) as z:
@@ -148,13 +161,43 @@ def resources():
 def sql():
     rows=run('sql'); require(len(rows)==12 and all(x['exact'] for x in rows),'SQL oracle'); report('002-sql',rows=rows)
 def token():
-    change('global','before'); p=ready(d['race'],50,'token-prep'); expected={'dold.txt':d['race_sha']}
-    with cf.ThreadPoolExecutor(2) as pool:
-        a=pool.submit(download,d['race'],50,p,'token-a'); b=pool.submit(download,d['race'],50,p,'token-b')
-        try: wait('token-a','token-b')
-        finally: go('token-a','token-b')
-        results=[a.result(),b.result()]
-    z=[archive(r) for r in results]; require(all((x is None and r[0]==422) or x==expected for x,r in zip(z,results)),'race archive'); consumed=run('marker',PRS_SEAL=p['seal'])['consumed']; fresh=ready(d['race'],50,'token-fresh'); rr=download(d['race'],50,fresh,'token-fresh-zip'); require(archive(rr)==expected and clean(),'fresh token control'); report('003-token',both_at_consume=True,accepted=sum(x is not None for x in z),statuses=[r[0] for r in results],marker_consumed=consumed,fresh_control=True)
+    change('global','before'); expected={'dold.txt':d['race_sha']}
+    second=start_server(8081)
+    try:
+        end=time.monotonic()+20
+        while True:
+            try:
+                with opener.open('http://127.0.0.1:8081/wp-login.php',timeout=2) as response: require(response.status==200,'second server')
+                break
+            except Exception:
+                if time.monotonic()>end: raise RuntimeError('second server unavailable')
+                time.sleep(.2)
+        # First prove that both ports authenticate and deliver an independent valid ZIP.
+        for i,origin in enumerate([base,'http://127.0.0.1:8081']):
+            p=ready(d['race'],50,f'port-prep-{i}'); r=download(d['race'],50,p,f'port-zip-{i}',origin)
+            report('003-port-control',port=8080+i,status=r[0],exact=archive(r)==expected)
+            require(archive(r)==expected,'port control')
+        for i in range(2):
+            p=ready(d['race'],50,f'token-prep-{i}'); cases=[f'token-a-{i}',f'token-b-{i}']
+            with cf.ThreadPoolExecutor(2) as pool:
+                a=pool.submit(download,d['race'],50,p,cases[0],base); b=pool.submit(download,d['race'],50,p,cases[1],'http://127.0.0.1:8081')
+                end=time.monotonic()+15
+                try:
+                    while not all((root/f'ready-{c}').exists() for c in cases):
+                        if a.done() or b.done() or time.monotonic()>end: break
+                        time.sleep(.02)
+                    arrived=[(root/f'ready-{c}').exists() for c in cases]
+                finally: go(*cases)
+                results=[a.result(),b.result()]
+            z=[archive(r) for r in results]; pids=[int((root/f'pid-{c}').read_text()) if (root/f'pid-{c}').exists() else None for c in cases]; reads=[(root/f'read-{c}').read_text() if (root/f'read-{c}').exists() else None for c in cases]; deleted=[(root/f'deleted-{c}').exists() for c in cases]
+            consumed=run('marker',PRS_SEAL=p['seal'])['consumed']; replay=download(d['race'],50,p,f'token-replay-{i}'); fresh=ready(d['race'],50,f'token-fresh-{i}'); rr=download(d['race'],50,fresh,f'token-fresh-zip-{i}')
+            qualified=all(arrived) and reads==['ready','ready'] and len(set(pids))==2 and None not in pids
+            correct=all((x is None and r[0]==422) or x==expected for x,r in zip(z,results))
+            accepted=sum(x is not None for x in z); fresh_ok=archive(rr)==expected; replay_ok=replay[0]==422 and archive(replay) is None
+            report('003-token',round=i,arrived=arrived,pids=pids,reads=reads,deleted=deleted,qualified=qualified,accepted=accepted,statuses=[r[0] for r in results],exact_or_reject=correct,marker_consumed=consumed,replay_rejected=replay_ok,fresh_control=fresh_ok,temp_clean=clean())
+            require(qualified,'both distinct processes must reach consume boundary')
+            require(correct and accepted==1 and sum(deleted)==1 and consumed and fresh_ok and replay_ok and clean(),'single-use oracle')
+    finally: stop_server(second)
 def rules():
     for mode in ['global','perform','absent','unrelated']:
         change(mode,'before'); old={'global':'dold.txt','perform':'old.txt','absent':'race.txt','unrelated':'old.txt'}[mode]; new={'global':'dnew.txt','perform':'new.txt','absent':'new.txt','unrelated':'old.txt'}[mode]; case='rule-'+mode
@@ -202,7 +245,7 @@ try:
         except Exception:
             if time.monotonic()>end: raise RuntimeError('server unavailable')
             time.sleep(.2)
-    for name,fn in [('resources',resources),('sql',sql),('token',token),('rules',rules),('malformed',malformed),('faults',faults)]: test(name,fn)
+    for name,fn in [('token',token)]: test(name,fn)
     report('end',errors=errors); sys.exit(1 if errors else 0)
 finally:
-    os.killpg(server.pid,signal.SIGTERM); server.wait(timeout=10)
+    stop_server(server)
