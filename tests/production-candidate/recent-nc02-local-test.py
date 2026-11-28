@@ -112,4 +112,135 @@ class StagingControls(unittest.TestCase):
         r={'head':'a'*40,'run_id':'5','attempt_id':'2','case_id':'50','producer':'playwright-download-event','evidence_class':'AUTHENTIC_CHROMIUM','archive_name':'other.zip','download_file_name':'gfbrc-recent-50-4-50-entries-50-files.zip','archive_bytes':50,'archive_sha256':'c'*64}
         with self.assertRaisesRegex(RuntimeError,'INVALID_RECEIPT_NAMES'): stage.receipt_report(r,expected)
 
+# Synthetic component inputs exercise the real staging entry point. They are
+# never a CI run, actual GF records or actual browser receipts.
+class EvidenceBoundaryControls(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.dir=Path(self.tmp.name).resolve();self.mainlab=self.dir/'lab';self.mainlab.mkdir()
+        self.lab=self.mainlab/'nc02';self.lab.mkdir();self.out=self.dir/'out';self.root=self.dir/'sources';self.root.mkdir()
+        for root in (self.mainlab,self.lab):(root/'reports').mkdir()
+        self.identity={'head':'a'*40,'tree':'b'*40,'run':'11','attempt':'2','event_head':'c'*40,'production_recent_sha256':'d'*64,'repository':stage.REPOSITORY,'base':stage.BASE,'accepted_a02':stage.ANCESTOR,'event':'pull_request','workflow':'Native WordPress ZIP qualification','job':'authentic-zip','runner_os':'Linux','runner_arch':'X64'}
+        self.outcomes={k:'success' for k in stage.STEP_IDS}
+        self.context=patch.multiple(stage,LAB=self.lab,OUT=self.out,SOURCE_ROOT=self.root);self.context.start();self.addCleanup(self.context.stop)
+        self.build()
+    def json(self,path,data):
+        path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(data,sort_keys=True)+'\n')
+    def build(self):
+        for name in stage.SYNTHETIC_SOURCE_NAMES:(self.root/name).write_bytes(('Recent N synthetic source '+name[:-4]+'\n').encode())
+        def source(name):
+            p=self.root/name;b=p.read_bytes();return {'path':str(p),'url':'http://127.0.0.1:8080/wp-content/uploads/gfbrc-recent-fixture/'+name,'sha':m.sha(b),'bytes':len(b)}
+        self.meta={'schema':1,'repo':stage.REPOSITORY,'baseline':stage.BASE,'head':self.identity['head'],'run_id':self.identity['run'],'attempt_id':self.identity['attempt'],'case_id':'recent-501-gf-original-before-mutation','lab_id':'native-wordpress-gf-browser-recent-501','wordpress_version':'6.8.3','php_version':'8.2.35','bulk_version':'4.2.0'}
+        def fixture(lab,form,offset):
+            main=[]; small=[];expected=[]
+            def occurrence(form,e,name,candidate,field=1,slot=0):
+                s=source(name);return {'form_id':form,'entry_id':e,'field_id':field,'slot':slot,'url':s['url'],'source_path':s['path'],'size':s['bytes'],'sha256':s['sha'],'candidate':candidate}
+            for i in range(501,0,-1):
+                e=offset+i;name=f'recent-{i}.txt';occ=[] if i in (499,500) else [occurrence(form,e,name,name)]
+                if i==501:occ += [occurrence(form,e,'extra.txt',name,2,j) for j in range(2)]
+                main.append({'id':e,'form_id':form,'occurrences':occ})
+            for i in range(6,0,-1):
+                e=offset+600+i; small.append({'id':e,'form_id':form+1,'occurrences':[occurrence(form+1,e,'recent-1.txt','recent-1.txt')] if i==1 else []})
+            o={**self.meta,'schema':2,'evidence_class':'AUTHENTIC_GF','source_root':str(self.root),'main_form_id':form,'small_form_id':form+1,'main':main,'small':small,'dependency_identity_report':'reports/package-identities.txt'}
+            f={'form':form,'small':form+1,'empty':form+2,'zero':form+3,'trashed':form+4,'trashed_entry':offset+700,'entries':[{'id':r['id']} for r in main],'small_source':source('recent-1.txt'),'race_source':source('extra.txt'),'missing_source':source('recent-501.txt'),'oracle':o}
+            self.json(lab/'recent-fixture.json',f);(lab/'recent-oracle-fixture.sha256').write_text(m.sha((lab/'recent-fixture.json').read_bytes())+'\n')
+            return o
+        # Independent simple fixture mapping (not the accepted Oracle name generator).
+        def expectations(o,label):
+            rows=o['small'] if label=='after-ack' else o['main'][1:] if label=='exact500' else o['main'][:int(label)]
+            expected=[]
+            for row in rows:
+                for v in row['occurrences']:
+                    name=v['candidate']
+                    if v['field_id']==2:name='recent-501-'+str(row['id'])+('-1' if v['slot']==1 else '')+'.txt'
+                    expected.append({**v,'member_name':name})
+            return [r['id'] for r in rows],expected
+        def archive(p,expected):
+            with zipfile.ZipFile(p,'w') as z:
+                for r in expected:z.writestr(r['member_name'],Path(r['source_path']).read_bytes())
+            return stage.digest(p)
+        def make_receipt(lab,label,o,expected,phase=None):
+            ids,full=expectations(o,label);archive_path=lab/('recent-'+label+'.zip');meta=archive(archive_path,expected)
+            n=50 if label=='after-ack' else 500 if label=='exact500' else int(label);form=o['small_form_id'] if label=='after-ack' else o['main_form_id']
+            receipt={k:self.meta[k] for k in ('head','run_id','attempt_id')};receipt.update(evidence_class='AUTHENTIC_CHROMIUM',producer='playwright-download-event',case_id=label,download_file_name=f'gfbrc-recent-{n}-{form}-{len(ids)}-entries-{len(expected)}-files.zip',archive_name=archive_path.name,archive_sha256=meta['sha256'],archive_bytes=meta['bytes'])
+            if phase: receipt.update(control='NC02',phase=phase,preview_http_status=200,preview_entries=50,preview_files=len(expected),opcache_revalidation='invalidated',chromium_version='130.0.0.0',playwright_version='1.55.0')
+            receipt_file=lab/'reports'/('recent-download-'+label+'.json');self.json(receipt_file,receipt)
+            result={**self.meta,'label':label,'evidence_class':'AUTHENTIC_CHROMIUM','status':'PASS','expected_entry_ids':ids,'expected_occurrences':len(full),'observed_members':len(expected),'expected_entries_with_files':len({r['entry_id'] for r in expected}),'archive_sha256':meta['sha256'],'receipt_sha256':m.sha(receipt_file.read_bytes()),'receipt_path':str(receipt_file),'observable_identity_limit':False}
+            return archive_path,receipt_file,result,meta
+        main=fixture(self.mainlab,1,1000);nc=fixture(self.lab,10,3000)
+        for label in stage.LABELS:
+            _,expected=expectations(main,label);_,_,result,_=make_receipt(self.mainlab,label,main,expected);self.json(self.mainlab/'reports'/('recent-oracle-'+label+'.json'),result)
+        ids,full=expectations(nc,'50');target=full[-1];bad=full[:-1];p,receipt,result,badmeta=make_receipt(self.lab,'50',nc,bad,'bad');p.rename(self.lab/'nc02-bad.zip');receipt.rename(self.lab/'reports/nc02-bad-receipt.json')
+        bad_hash=result['receipt_sha256'];missing=(target['member_name'],target['size'],target['sha256']);reason=f'OCCURRENCE_MISMATCH missing={{ {missing!r}: 1}} extra={{}}'
+        failure={**self.meta,'label':'50','evidence_class':'AUTHENTIC_CHROMIUM','status':'FAIL','expected_entry_ids':ids,'reason':reason};self.json(self.lab/'reports/nc02-bad-oracle.json',failure)
+        _,_,good,goodmeta=make_receipt(self.lab,'50',nc,full,'healthy');self.json(self.lab/'reports/recent-oracle-50.json',good)
+        def plan(rows):return [{'entry_id':r['entry_id'],'field_id':r['field_id'],'name':r['member_name'],'size':r['size'],'sha256':r['sha256']} for r in rows]
+        plans=[{'ids':ids,'before':plan(full),'after':plan(bad)}]*3;(self.lab/'plans.jsonl').write_text(''.join(json.dumps(p)+'\n' for p in plans))
+        state={'gf':{'entry_count':509,'entry_sha256':'1'*64,'oracle_sha256':'2'*64},'new_state_sha':'3'*64,'sources':{p.name:m.sha(p.read_bytes()) for p in self.root.iterdir()}}
+        report={'control':'NC02','head':self.identity['head'],'tree':self.identity['tree'],'run':self.identity['run'],'attempt':self.identity['attempt'],'status':'PASS','evidence_class':'AUTHENTIC_INTEGRATED','form':nc['main_form_id'],'source_before_sha256':self.identity['production_recent_sha256'],'source_mutated_sha256':'e'*64,'restored_sha256':self.identity['production_recent_sha256'],'source_git_blob':'b692c61e682ef973229f7034287ba82bf978ccec','db_version':'11.4.8-MariaDB','expected_sha256':m.sha((self.lab/'recent-fixture.json').read_bytes()),'source_restored':True,'full_count':len(full),'bad_count':len(bad),'plan_observations':3,'bad_phase_complete':True,'target_package_sha256':'4'*64,'installed_file_count':15,'target':target,'normal':{'exit':1,'reason':reason},'optimized':{'exit':1,'reason':reason},'missing':list(missing),'state_before':state,'state_after':state,'bad_archive':badmeta,'bad_receipt':{'receipt_sha256':bad_hash},'healthy':good}
+        self.json(self.lab/'reports/nc02-result.json',report)
+        nc08={'control':'NC08','head':self.identity['head'],'run':self.identity['run'],'attempt':self.identity['attempt'],'evidence_class':'ACTUAL_CI_BROWSER_HTTP','status':'PASS_EXPECTED_CLASSIFICATION','baseline_status':422,'injected_status':500,'kind':'UNEXPECTED_HTTP_500','expected_status':422};self.json(self.lab/'reports/nc08-result.json',nc08)
+        def mismatch(a,extra=None):
+            k=(a['member_name'],a['size'],a['sha256']); return f'OCCURRENCE_MISMATCH missing={{{k!r}: 1}} extra={{{f"{extra!r}: 1" if extra else ""}}}'
+        substituted=('nc05-substitution.txt',target['size'],target['sha256']);source_bytes=Path(target['source_path']).read_bytes();corrupted=(target['member_name'],target['size'],m.sha(bytes([source_bytes[0]^1])+source_bytes[1:]))
+        cases=[('NC01','omitted-occurrence',reason),('NC03','omitted-entry',reason),('NC04','lost-repeated-source',mismatch(full[1])),('NC05','correct-count-wrong-name',mismatch(target,substituted)),('NC06','same-size-byte-change',mismatch(target,corrupted)),('NC07','invalid-zip','INVALID_ZIP invalid'),('NC07','evidence-digest-mismatch','INVALID_EVIDENCE invalid'),('NC07','insufficient-evidence','INVALID_EVIDENCE missing 501'),('NC10','missing-subject','MISSING_ARCHIVE absent'),('NC10','no-labels','INVALID_EVIDENCE no valid required labels')]
+        results=[]
+        for c,label,why in cases:
+            row={'control':c,'case':label,'status':'PASS_EXPECTED_REJECTION','reason':why,'subject_sha256':'5'*64 if c!='NC10' else None,'subject_bytes':100 if c!='NC10' else None,'detail':None}
+            if c=='NC03':row['detail']={'expected_ids':ids,'wrong_window_ids':ids[:-1],'missing_entry':ids[-1]}
+            if c=='NC04':row['detail']={'missing_occurrence':full[1]['member_name'],'source_sha256':full[1]['sha256']}
+            results.append(row)
+        for mode in ('normal','optimized'):self.json(self.lab/f'derived-{mode}/results.json',{'evidence_class':'ACTUAL_CI_DERIVED_COMPONENT','head':self.identity['head'],'tree':self.identity['tree'],'run':self.identity['run'],'attempt':self.identity['attempt'],'optimization':mode,'source_archive_sha256':goodmeta['sha256'],'source_receipt_sha256':good['receipt_sha256'],'expected_fixture_sha256':report['expected_sha256'],'results':results})
+        self.legacy()
+    def legacy(self):
+        r=self.mainlab/'reports';h=self.identity['event_head']
+        self.json(r/'native-script-fidelity.json',{'head':h,'summary':{'script_count':5,'html_as_script':0,'http_failed_scripts':0,'pageerror_count':0,'exceptions_with_urls':0,'new_controls_present':True},'failures':[]})
+        statuses={'before':'PRE_FINAL_VALIDATION_REJECTED','during':'PRODUCTION_LOCK_BLOCKED_WRITER_UNTIL_AFTER_ACK_COMMIT','after':'POST_COMMIT_STATUS_MUTATION_CREATION_ONLY'}
+        self.json(r/'qf-status-ack-cutoff.json',{'run_head':h,'production_source_restored':True,'package_unchanged':True,'diagnostics':[],'modes':{'candidate':{k:{'outcome':v,'ack':{'success':k!='before'},'final':{'db_status':'spam','gfapi_status':'spam','rev':int(k!='before'),'new_ids':[]},'writer_blocked_before_release':True,'paused':{'db_status':'active'},'at_commit':{'db_status':'active'}} for k,v in statuses.items()}}})
+        self.json(r/'qf-meta-lock-results.json',{'head':h,'schema':{'engine':'InnoDB'},'cases':{k:{'blocked_before_release':True,'before':{'value':'before'},'during':{'value':'before'},'after':{'value':'after'},'writer':{'after':'after','queries':[op]}} for k,op in [('existing','UPDATE'),('absent','INSERT')]}})
+        outcomes={'pre':'PRE_ACK_MUTATION_REJECTED','during':'REPAIRED_DURING_ACK_MUTATION_REJECTED_NO_COVERAGE','post':'POST_COMMIT_MUTATION_DOES_NOT_REQUEUE_CREATION_ONLY_ENTRY'}
+        self.json(r/'qf-runtime-results.json',{'head':h,'installed_source_restored':True,'archive_source_unmodified':True,'errors':[],'qf02':{a+'_'+k:{'outcome':v,'final':{'ack':{'success':k=='post'},'rev':int(k=='post'),'entry':3,'covered':[[3,3]] if k=='post' else [],'next_new':[] if k=='post' else [3]}} for a in ['file','zero'] for k,v in outcomes.items()},'qf01':{'restored_engines':True,'innodb':{'observation':'INNODB_SNAPSHOT_RETAINS_PRE_MUTATION_ACTIVE_ID'},'myisam':{'entry_engine':'MyISAM','options_engine':'InnoDB',**{k:{'rejection':'transactional Gravity Forms'} for k in ['guard','idle','concurrent']}}}})
+        (r/'package-identities.txt').write_text(f"Source: {self.identity['head']}\nGF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b\nBulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip\nBulk Download ZIP sha256: f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4\nBulk Download ZIP bytes: 56915\nInstalled BulkDownload.php upstream Git blob: 77df109a1ad6d74c019f37bd419d178cae64d9e5\nInstalled BulkDownload.php sha256: {'6'*64}\n")
+        (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\n')
+        (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\n')
+        (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
+        self.json(self.mainlab/'local-oracle-tests/local-results.json',[{'id':k,'check':'PASS'} for k in sorted(stage.ORACLE_CASES)])
+        self.json(self.mainlab/'binding-tests/a02-binding-results.json',[{'case':k,'result':'PASS'} for k in sorted(stage.BINDING_CASES)])
+        (r/'recent-rejection-local-tests.txt').write_text('PASS_LOCAL_REJECTION_CLASSIFICATION 131 source-backed-contract-test-evaluations\n')
+        (r/'recent-producer-isolated-test.txt').write_text('PASS_ISOLATED_PHP_ORACLE_PRODUCER same_url_slots=2 form_identity=verified deleted=1 empty=1 serialization=verified\n')
+        import re
+        for label,(status,msg) in stage.LEGACY_CASES.items():self.json(r/('recent-rejection-'+re.sub(r'[^a-zA-Z0-9_-]+','_',label)+'.json'),{'case_id':label,'head':self.identity['head'],'actual_http_status':status,'ok':True,'kind':'EXPECTED_PRODUCT_REJECTION','status':status,'expectedStatus':status,'expectedReason':r'/^0\s*$/' if msg=='0' else ('/'+msg+'/i' if label=='missing source' else '/'+msg+'/'),'actualReason':msg})
+        for label in stage.NATIVE_SCENARIOS:
+            scenario='host_folder_collision' if label=='host-only' else label.removeprefix('host-only-'); diagnostic=scenario in ('host_folder_collision','default_equal_within_entry','entry_folder_equal_within_entry','shared_sanitized_upload_collision');self.json(r/(label+'.json'),{'scenario':scenario,'count':1,'required_source_count':2 if diagnostic else 1,'archive_sha256':'7'*64,'state':'NATIVE_ZIP_INTEGRITY_VIOLATION_OBSERVED' if diagnostic else 'PASS_NATIVE_ZIP','diagnostic_only':diagnostic,'negative_wrong_checksum_rejected':not diagnostic,'members':{'d125.jpg':'8'*64}})
+        # Raw optional duplicate deliberately withheld; contents never copied.
+        (r/'recent-zip.txt').write_text('optional raw diagnostic withheld\n')
+    def run_stage(self,complete=True):
+        if complete:stage.stage_evidence(self.identity,self.outcomes)
+        else:
+            with self.assertRaisesRegex(RuntimeError,'NC_EVIDENCE_PARTIAL'):stage.stage_evidence(self.identity,self.outcomes)
+        registry=json.loads((self.out/'registry.json').read_text());self.assertEqual(registry['status'],'COMPLETE' if complete else 'INCOMPLETE');return registry
+    def test_EB_P01_complete_with_optional_withheld(self):
+        r=self.run_stage();self.assertTrue(any(x.get('classification')=='OPTIONAL_DIAGNOSTIC' and x.get('state')=='WITHHELD_SAFE' for x in r['not_published']));self.assertEqual(r['mandatory_blockers'],[])
+        self.assertTrue(all(stage.digest(self.out/x['file'])==x['projected'] for x in r['files']))
+    def test_EB_N01_missing_mandatory(self):
+        (self.mainlab/'reports/qf-runtime-results.json').unlink();r=self.run_stage(False);self.assertIn('preservation/reports__qf-runtime-results.json.json',r['mandatory_blockers'])
+    def test_EB_N02_unsafe_mandatory(self):
+        p=self.mainlab/'recent-50.zip';p.write_bytes(b'not an admissible archive');r=self.run_stage(False);self.assertIn('main/recent-50.zip',r['mandatory_blockers']);self.assertFalse((self.out/'main/recent-50.zip').exists())
+    def test_EB_N03_stale_execution_identity(self):
+        for field,value in [('head','f'*40),('run_id','99'),('attempt_id','9')]:
+            with self.subTest(field=field):
+                p=self.mainlab/'reports/recent-download-50.json';original=p.read_bytes();d=json.loads(original);d[field]=value;self.json(p,d);r=self.run_stage(False);self.assertIn('main/recent-download-50.json',r['mandatory_blockers']);p.write_bytes(original);__import__('shutil').rmtree(self.out)
+    def test_EB_N04_optional_does_not_mask_missing(self):
+        (self.mainlab/'reports/recent-zip.txt').unlink();(self.mainlab/'reports/native-script-fidelity.json').unlink();r=self.run_stage(False);self.assertIn('preservation/reports__native-script-fidelity.json.json',r['mandatory_blockers']);self.assertTrue(any(x.get('state')=='WITHHELD_SAFE' for x in r['not_published']))
+    def test_EB_P02_nc02_complete_attribution(self):
+        r=self.run_stage();w=json.loads((self.out/'nc02-attribution.json').read_text());self.assertEqual(w['status'],'PASS');self.assertEqual(w['head'],self.identity['head']);self.assertEqual(w['run'],self.identity['run']);self.assertEqual(w['attempt'],self.identity['attempt']);self.assertEqual(w['bad_archive'],stage.digest(self.out/'nc02-bad.zip'));self.assertTrue(w['source_restored']);self.assertIn('nc02-attribution.json',{f['file'] for f in r['files']})
+    def test_EB_N05_nc02_witness_missing(self):
+        for name in ['reports/nc02-bad-receipt.json','plans.jsonl','reports/nc02-bad-oracle.json','reports/recent-oracle-50.json']:
+            with self.subTest(name=name):
+                p=self.lab/name;original=p.read_bytes();p.unlink();r=self.run_stage(False);self.assertIn('nc02-attribution.json',r['mandatory_blockers']);p.write_bytes(original);__import__('shutil').rmtree(self.out)
+        p=self.lab/'reports/nc02-result.json';d=json.loads(p.read_text());d.pop('restored_sha256');self.json(p,d);r=self.run_stage(False);self.assertIn('nc02-attribution.json',r['mandatory_blockers'])
+    def test_provider_step_skip_blocks(self):
+        self.outcomes['lifecycle']='skipped';r=self.run_stage(False);self.assertIn('execution.json',r['mandatory_blockers']);self.assertEqual(json.loads((self.out/'execution.json').read_text())['failed_or_unexecuted'],['lifecycle'])
+
 if __name__=='__main__': unittest.main(verbosity=2)
