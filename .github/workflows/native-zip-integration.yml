@@ -52,23 +52,23 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "rezahh107/GF-Bulk-Rename-Counter"
           test "$(git rev-parse HEAD)" = "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
-          echo "Checked out target HEAD: $(git rev-parse HEAD)"
+          test -z "$(git status --porcelain)"
+          echo "Checked out target HEAD: $(git rev-parse HEAD) TREE: $(git rev-parse HEAD^{tree})"
           mkdir -p "$BRC_WP_PATH" "$BRC_LAB_DIR" "$BRC_LAB_DIR/reports"
           chmod 700 "$BRC_LAB_DIR"
 
       - name: Set up pinned PHP with ZIP and MySQL extensions
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
-          php-version: '8.2.34'
+          php-version: '8.2.35'
           coverage: none
           extensions: mysqli, zip
 
       - name: Run existing canonical source verification
         run: |
           set -euo pipefail
-          # setup-php provisions the current 8.2 patch even for a requested
-          # historical patch release; preserve the PHP 8.2 runtime contract.
-          php -r 'echo "CI PHP runtime: ", PHP_VERSION, PHP_EOL; exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 2 ? 0 : 1);'
+          # An 8.2 minor match alone does not qualify this A02 laboratory.
+          php -r 'echo "CI PHP runtime: ", PHP_VERSION, PHP_EOL; exit(PHP_VERSION === "8.2.35" ? 0 : 1);'
           php -r 'if (!extension_loaded("zip") || !extension_loaded("mysqli")) exit(1);'
           php tests/verify.php
           python3 tests/production-candidate/test-buffer-guard.py
@@ -190,7 +190,7 @@ jobs:
           echo "Response size: $(stat -c '%s' "$BRC_LAB_DIR/single.zip")"
           if test "$authenticated_status" != 200 || ! grep -qi 'Content-Disposition: attachment;' "$BRC_LAB_DIR/http-headers"; then
             echo "FAIL: authenticated native response was not a ZIP" >&2
-            tail -n 25 "$BRC_LAB_DIR/http-server.log" >&2
+            echo 'Native HTTP setup/download failed; unrestricted server log withheld' >&2
             exit 1
           fi
           php tests/integration/assert-zip.php "$BRC_LAB_DIR/manifest.json" single "$BRC_LAB_DIR/single.zip" | tee "$BRC_LAB_DIR/reports/single.json"
@@ -294,8 +294,7 @@ jobs:
           curl -fsS "$BRC_BASE_URL/wp-login.php" -o /dev/null
           if ! python3 tests/production-candidate/verify-http.py "$BRC_LAB_DIR"; then
             echo "Independent HTTP request failed; redacted server diagnostics:" >&2
-            grep -E "IFZ_HTTP_DIAGNOSTIC|PHP Fatal|Uncaught" "$BRC_LAB_DIR/http-server.log" | tail -n 30 >&2 || true
-            python3 -c 'from pathlib import Path; p=Path("/tmp/brc-lab/one.body"); b=p.read_text(errors="replace"); a=b.lower().find("<body"); print("Body error:",b[a:a+900] if a>=0 else b[-1200:])' >&2 || true
+            echo 'Native HTTP verification failed; unrestricted server log and raw body withheld' >&2
             exit 1
           fi
           # Exercise the same installed candidate through genuine authenticated
@@ -317,15 +316,8 @@ jobs:
           test -n "$chrome"
           BRC_CHROME="$chrome" npm --version
           npm install --no-save --ignore-scripts --no-audit --package-lock=false playwright-core@1.55.0
-          # Qualification-only native GF source and browser selection discovery.
-          # Installed GF 3.1.1.1 is checksum-pinned above. Avoid inventing form
-          # search/filter semantics from our own checkbox collection.
-          grep -nEi 'select_all|select all entries|select_all_entries|select_all_leads|all_leads' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php" | head -n 45 || true
-          grep -n 'search_criteria' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php" | head -n 65 || true
-          sed -n '1490,1550p' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php"
-          sed -n '780,860p' "$BRC_WP_PATH/wp-content/plugins/gravityforms/entry_list.php"
-          grep -RIn --include='*.php' --include='*.js' 'all_entries' "$BRC_WP_PATH/wp-content/plugins/gravityforms" | head -n 60 || true
-          grep -RIn --include='*.php' 'function.*get_search_criteria' "$BRC_WP_PATH/wp-content/plugins/gravityforms" | head -n 25 || true
+          # Native GF source discovery remains exercised by the existing browser driver.
+          # Do not print licensed source snippets to public workflow logs.
 
           node --check tests/selection-qualification/discover.cjs
           BRC_CHROME="$chrome" node tests/selection-qualification/discover.cjs
@@ -603,6 +595,44 @@ jobs:
           cmp includes/class-recent_download.php "$BRC_WP_PATH/wp-content/plugins/gf-bulk-rename-counter/includes/class-recent_download.php"
           test ! -e "$BRC_LAB_DIR/recent-zero-original.php"
 
+      - name: Execute NC02 incomplete-plan browser control and derived negatives
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BRC_CANDIDATE_HEAD="$(git rev-parse HEAD)"
+          export BRC_NC02_DISPOSABLE=1
+          export BRC_CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          test -n "$BRC_CHROME"
+          mu="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-recent-lab.php"
+          nc08="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-nc08-control.php"
+          target="$BRC_WP_PATH/wp-content/plugins/gf-bulk-rename-counter/includes/class-recent_download.php"
+          backup="$BRC_LAB_DIR/nc02/original-source.php"
+          test ! -e "$mu"
+          test ! -e "$nc08"
+          test ! -e "$BRC_LAB_DIR/nc02"
+          cmp includes/class-recent_download.php "$target"
+          cp tests/production-candidate/recent-mu.php "$mu"
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            rm -f "$BRC_LAB_DIR/nc02/armed" "$BRC_LAB_DIR/nc02/auth.cookies" "$mu" "$nc08" || rc=1
+            if test -e "$backup"; then
+              if cmp -s "$backup" includes/class-recent_download.php; then
+                cp "$backup" "$target" || rc=1
+              else
+                rc=1
+              fi
+            fi
+            cmp -s includes/class-recent_download.php "$target" || rc=1
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          python3 tests/production-candidate/recent-nc02-local-test.py
+          python3 -O tests/production-candidate/recent-nc02-local-test.py
+          python3 tests/production-candidate/recent-nc02.py
+          python3 tests/production-candidate/recent-nc-derived.py
+          python3 -O tests/production-candidate/recent-nc-derived.py
+
       - name: Verify both settings across deactivate, update, rollback and explicit uninstall
         shell: bash
         run: |
@@ -645,6 +675,11 @@ jobs:
           rm -rf "$temp"
           echo "PASS_WP_AUTHENTIC_UPDATE_ROLLBACK_AND_UNINSTALL_SCOPE"
 
+      - name: Inspect and stage bounded NC evidence
+        if: always()
+        shell: bash
+        run: python3 tests/production-candidate/recent-nc-stage.py
+
       - name: Preserve browser source-response fidelity diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -653,30 +688,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
           path: |
-            /tmp/brc-lab/reports/native-script-fidelity.json
-            /tmp/brc-lab/reports/qf-runtime-results.json
-            /tmp/brc-lab/reports/qf-meta-lock-results.json
-            /tmp/brc-lab/reports/qf-status-ack-cutoff.json
-            /tmp/brc-lab/reports/package-identities.txt
-            /tmp/brc-lab/reports/recent-browser.txt
-            /tmp/brc-lab/reports/recent-zero-browser.txt
-            /tmp/brc-lab/recent-zero-cache.jsonl
-            /tmp/brc-lab/reports/recent-zip.txt
-            /tmp/brc-lab/reports/recent-oracle-*.json
-            /tmp/brc-lab/reports/recent-download-*.json
-            /tmp/brc-lab/reports/recent-rejection-*.json
-            /tmp/brc-lab/reports/recent-oracle-local-tests.txt
-            /tmp/brc-lab/reports/recent-oracle-binding-local-tests.txt
-            /tmp/brc-lab/binding-tests/a02-binding-results.json
-            /tmp/brc-lab/reports/recent-rejection-local-tests.txt
-            /tmp/brc-lab/reports/recent-producer-isolated-test.txt
-            /tmp/brc-lab/recent-fixture.json
-            /tmp/brc-lab/recent-oracle-fixture.sha256
-            /tmp/brc-lab/recent-*.zip
-            /tmp/brc-lab/local-oracle-tests/local-results.json
-            /tmp/brc-wordpress/wp-content/uploads/gfbrc-recent-fixture/*.txt
-            /tmp/brc-lab/http-server.log
-            /tmp/brc-lab/reports/ui-polish/*.png
+            /tmp/brc-lab/nc02-public/
 
       - name: Summarize qualification evidence
         if: always()

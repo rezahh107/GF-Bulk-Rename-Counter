@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Qualification-only NC02 runner; never run on a live site or modify checkout.
+Requires the pinned disposable GitHub Actions lab provisioned by the native job.
+"""
+import collections
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+PARENT = '205a767f734e834bd30c5edc5f4eb1a92dd98654'
+SOURCE = 'includes/class-recent_download.php'
+SOURCE_BLOB = 'b692c61e682ef973229f7034287ba82bf978ccec'
+SEAM = b'        return [$ids, $plan];'
+GF_HASH = '542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b'
+BULK_HASH = 'f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4'
+
+class ControlError(RuntimeError):
+    pass
+
+def require(ok, reason):
+    if not ok:
+        raise ControlError(reason)
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+def blob(data):
+    return hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+
+def write_json(p, value):
+    p.write_text(json.dumps(value, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+
+def atomic_write(path, data):
+    mode = path.stat().st_mode & 0o777
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.nc02-', delete=False) as f:
+        tmp = Path(f.name)
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        tmp.chmod(mode)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+def call(args, env=None, allowed=(0,), timeout=120):
+    p = subprocess.run([str(a) for a in args], env=env, capture_output=True, text=True, timeout=timeout)
+    require(p.returncode in allowed, f'COMMAND_FAILED {Path(str(args[0])).name} exit={p.returncode}')
+    return p
+
+def git(*args):
+    return call(['git', *args]).stdout.strip()
+
+def fixture(wp, env, action):
+    p = call(wp + ['eval-file', ROOT / 'recent-fixture.php'], {**env, 'BRC_RECENT_ACTION': action})
+    return tagged(p.stdout, 'GFBRC_RECENT_FIXTURE ')
+
+def tagged(stdout, tag):
+    lines = [s[len(tag):] for s in stdout.splitlines() if s.startswith(tag)]
+    require(len(lines) == 1, 'MISSING_OR_AMBIGUOUS_FIXTURE_OUTPUT')
+    return json.loads(lines[0])
+
+def load_oracle():
+    spec = importlib.util.spec_from_file_location('accepted_recent_oracle', ROOT / 'recent-assert.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def mutation(original, form, target, marker, planfile):
+    require(blob(original) == SOURCE_BLOB, 'INSTALLED_SOURCE_BLOB_MISMATCH')
+    require(original.count(SEAM) == 1, 'MUTATION_SEAM_NOT_UNIQUE')
+    require(type(form) is int and form > 0, 'INVALID_FORM')
+    require(re.fullmatch(r'[a-zA-Z0-9_-]+\.txt', target['member_name']), 'INVALID_TARGET_NAME')
+    require(re.fullmatch(r'[a-f0-9]{64}', target['sha256']), 'INVALID_TARGET_HASH')
+    for p in (marker, planfile):
+        require(re.fullmatch(r'/tmp/brc-lab/nc02/[a-zA-Z0-9_.-]+', str(p)), 'UNSAFE_LAB_PATH')
+    # Test-only disposable installed file; never write the repository source.
+    php = f'''        if ($form === {form} && $n === 50 && is_file('{marker}')) {{
+            if (get_bloginfo('name') !== 'Synthetic BRC Lab' || home_url() !== 'http://127.0.0.1:8080') {{
+                throw new RuntimeException('NC02 laboratory guard');
+            }}
+            $nc02_before = []; $nc02_after = []; $nc02_bad = []; $nc02_hits = 0;
+            foreach ($plan as $nc02_item) {{
+                $nc02_record = array_intersect_key($nc02_item, array_flip(['entry_id','field_id','name','size','sha256']));
+                $nc02_before[] = $nc02_record;
+                if ($nc02_item['name'] === '{target['member_name']}' &&
+                    $nc02_item['entry_id'] === {int(target['entry_id'])} &&
+                    $nc02_item['field_id'] === {int(target['field_id'])} &&
+                    $nc02_item['size'] === {int(target['size'])} &&
+                    $nc02_item['sha256'] === '{target['sha256']}') {{ ++$nc02_hits; continue; }}
+                $nc02_bad[] = $nc02_item; $nc02_after[] = $nc02_record;
+            }}
+            if ($nc02_hits !== 1 || !$nc02_bad) {{ throw new RuntimeException('NC02 target mismatch'); }}
+            $nc02_line = wp_json_encode(['ids'=>$ids,'before'=>$nc02_before,'after'=>$nc02_after]);
+            if (!is_string($nc02_line) || file_put_contents('{planfile}', $nc02_line . "\\n", FILE_APPEND | LOCK_EX) === false) {{
+                throw new RuntimeException('NC02 evidence write failure');
+            }}
+            $plan = $nc02_bad;
+        }}
+'''.encode()
+    return original.replace(SEAM, php + SEAM)
+
+def member_tuple(r, namekey):
+    return (r[namekey], r['size'], r['sha256'])
+
+def reconcile(plans, ids, expected, target, archive):
+    require(len(plans) >= 3, 'NC02_MISSING_PREVIEW_DOWNLOAD_RECHECK_PLAN')
+    good = collections.Counter(member_tuple(r, 'member_name') for r in expected)
+    missing = member_tuple(target, 'member_name')
+    require(good[missing] == 1, 'NC02_TARGET_NOT_UNIQUE')
+    bad = good.copy(); bad.subtract([missing]); bad += collections.Counter()
+    for p in plans:
+        require(p['ids'] == ids, 'NC02_WRONG_ENTRY_WINDOW')
+        require(collections.Counter(member_tuple(r, 'name') for r in p['before']) == good, 'NC02_UNMUTATED_PLAN_NOT_COMPLETE')
+        require(collections.Counter(member_tuple(r, 'name') for r in p['after']) == bad, 'NC02_BAD_PLAN_NOT_EXACT_TARGET_REMOVAL')
+        before_ids = collections.Counter((r['entry_id'],r['field_id'],*member_tuple(r,'name')) for r in p['before'])
+        expected_ids = collections.Counter((r['entry_id'],r['field_id'],*member_tuple(r,'member_name')) for r in expected)
+        require(before_ids == expected_ids, 'NC02_PLAN_OCCURRENCE_IDENTITY_MISMATCH')
+        expected_ids.subtract([(target['entry_id'],target['field_id'],*missing)])
+        expected_ids += collections.Counter()
+        require(collections.Counter((r['entry_id'],r['field_id'],*member_tuple(r,'name')) for r in p['after']) == expected_ids,
+                'NC02_BAD_PLAN_OCCURRENCE_IDENTITY_MISMATCH')
+    with zipfile.ZipFile(archive) as z:
+        require(z.testzip() is None, 'NC02_INVALID_ZIP')
+        members = collections.Counter()
+        for i in z.infolist():
+            require(not i.is_dir() and not i.flag_bits & 1 and re.fullmatch(r'[a-zA-Z0-9_-]+\.txt',i.filename), 'NC02_UNSAFE_MEMBER')
+            data = z.read(i)
+            members[(i.filename, len(data), sha(data))] += 1
+    require(members == bad, 'NC02_ZIP_DOES_NOT_MATCH_BAD_PLAN')
+    return {'full_count':sum(good.values()), 'bad_count':sum(bad.values()), 'plan_observations':len(plans), 'missing':list(missing)}
+
+def snapshot_sources(root):
+    require(root.is_dir() and root.resolve() == root, 'NC02_INVALID_ROOT')
+    paths = sorted(root.glob('*.txt'))
+    require(all(p.is_file() and not p.is_symlink() and p.parent==root for p in paths), 'NC02_UNSAFE_SOURCE_FILE')
+    return {p.name:sha(p.read_bytes()) for p in paths}
+
+def main():
+    env = dict(os.environ)
+    require(env.get('GITHUB_ACTIONS') == 'true' and env.get('GITHUB_REPOSITORY') == 'rezahh107/GF-Bulk-Rename-Counter', 'REAL_CI_CONTEXT_REQUIRED')
+    require(all(re.fullmatch(r'[1-9][0-9]*',env.get(k,'')) for k in ('GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT')), 'RUN_ATTEMPT_REQUIRED')
+    require(env.get('BRC_WP_PATH') == '/tmp/brc-wordpress' and env.get('BRC_LAB_DIR') == '/tmp/brc-lab' and env.get('BRC_BASE_URL') == 'http://127.0.0.1:8080', 'DISPOSABLE_LAB_LAYOUT_REQUIRED')
+    require(env.get('BRC_NC02_DISPOSABLE') == '1', 'EXPLICIT_DISPOSABLE_LAB_GUARD_REQUIRED')
+    head = git('rev-parse','HEAD'); tree = git('rev-parse','HEAD^{tree}')
+    require(git('status','--porcelain','--untracked-files=no') == '', 'CHECKOUT_TRACKED_DIRTY')
+    call(['git','merge-base','--is-ancestor',PARENT,head])
+    require(env.get('BRC_CANDIDATE_HEAD') == head, 'HEAD_BINDING_MISMATCH')
+    require(git('rev-parse',f'{head}:{SOURCE}') == SOURCE_BLOB, 'PRODUCTION_BLOB_CHANGED')
+    # Fail if the child changes anything except the explicitly admitted orchestration.
+    allowed_paths = {'.github/workflows/native-zip-integration.yml',
+                     'tests/production-candidate/recent-nc02.py',
+                     'tests/production-candidate/recent-nc02-browser.cjs',
+                     'tests/production-candidate/recent-nc02-state.php',
+                     'tests/production-candidate/recent-nc02-local-test.py',
+                     'tests/production-candidate/recent-nc-derived.py',
+                     'tests/production-candidate/recent-nc-stage.py'}
+    require(set(git('diff','--name-only',PARENT,head).splitlines()) <= allowed_paths,
+            'UNAPPROVED_CHILD_SCOPE')
+    require(call(['php','-r','echo PHP_VERSION;']).stdout == '8.2.35', 'PHP_PIN_MISMATCH')
+    for path, digest in [('/tmp/brc-gravityforms.zip',GF_HASH),('/tmp/brc-bulk-download.zip',BULK_HASH)]:
+        require(sha(Path(path).read_bytes()) == digest, 'DEPENDENCY_PACKAGE_DIGEST_MISMATCH')
+    wp_root = Path(env['BRC_WP_PATH']); mainlab = Path(env['BRC_LAB_DIR'])
+    lab = mainlab / 'nc02'; lab.mkdir(mode=0o700); (lab/'reports').mkdir()
+    shutil.copyfile(mainlab/'auth.cookies',lab/'auth.cookies'); (lab/'auth.cookies').chmod(0o600)
+    wp = ['php',env['BRC_WP_CLI'],f'--path={wp_root}','--user=bootstrap_admin']
+    require(call(wp+['core','version']).stdout.strip() == '6.8.3', 'WP_PIN_MISMATCH')
+    require(call(wp+['option','get','blogname']).stdout.strip() == 'Synthetic BRC Lab', 'LAB_TITLE_MISMATCH')
+    require(call(wp+['option','get','home']).stdout.strip() == env['BRC_BASE_URL'], 'LAB_HOME_MISMATCH')
+    for slug, version in [('gravityforms','3.1.1.1'),('bulk-download-for-gravity-forms','4.2.0')]:
+        require(call(wp+['plugin','get',slug,'--field=version']).stdout.strip() == version, 'PLUGIN_PIN_MISMATCH')
+        require(call(wp+['plugin','get',slug,'--field=status']).stdout.strip() == 'active', 'PLUGIN_NOT_ACTIVE')
+    # Query actual DB runtime, not the configured image label.
+    db = call(wp+['eval','global $wpdb; echo $wpdb->get_var("SELECT VERSION()");']).stdout.strip()
+    require(re.match(r'^11\.4\.8(?:[-+]|$)',db), 'MARIADB_PIN_MISMATCH')
+    env['BRC_LAB_DIR'] = str(lab); os.environ.update(env)
+    root = wp_root/'wp-content/uploads/gfbrc-recent-fixture'
+    existing = snapshot_sources(root) if root.exists() else {}
+    setup = fixture(wp,env,'setup')
+    require(all(snapshot_sources(root).get(k)==v for k,v in existing.items()),'PRIOR_SYNTHETIC_SOURCE_CHANGED')
+    env['BRC_TRUSTED_SOURCE_ROOT'] = str(root.resolve()); os.environ.update(env)
+    oracle = load_oracle(); o,_ = oracle.read_evidence(lab,'authentic'); ids, expected = oracle.expected_occurrences(o,'50')
+    require(len(ids)==50 and len(expected)>1 and len(o['main'])==501, 'NC02_INDEPENDENT_SUBJECT_INCOMPLETE')
+    target = expected[-1]
+    write_json(lab/'nc02-input.json',{'form':o['main_form_id'],'full_count':len(expected),'target':target})
+    def state():
+        s = tagged(call(wp+['eval-file',ROOT/'recent-nc02-state.php'],env).stdout,'NC02_STATE ')
+        new = fixture(wp,env,'state')
+        return {'gf':s,'new_state_sha':new['sha'],'sources':snapshot_sources(root)}
+    before = state()
+    plugin_root = wp_root/'wp-content/plugins/gf-bulk-rename-counter'
+    target_zip = Path(env['BRC_TARGET_ZIP'])
+    # The prior canonical build/validate step binds this ZIP to the actual checkout.
+    # Independently compare every installed regular member to the exact package bytes.
+    with zipfile.ZipFile(target_zip) as package:
+        members={}
+        for item in package.infolist():
+            if item.is_dir(): continue
+            prefix='gf-bulk-rename-counter/'
+            require(item.filename.startswith(prefix),'UNEXPECTED_TARGET_ZIP_MEMBER')
+            rel=item.filename[len(prefix):]
+            require(rel and '..' not in Path(rel).parts and rel not in members,'UNSAFE_TARGET_ZIP_MEMBER')
+            members[rel]=sha(package.read(item))
+    def installed_snapshot():
+        found={}
+        for p in plugin_root.rglob('*'):
+            require(not p.is_symlink(),'UNSAFE_INSTALLED_PATH')
+            if p.is_file(): found[str(p.relative_to(plugin_root))]=sha(p.read_bytes())
+        return found
+    require(installed_snapshot()==members,'INSTALLED_PLUGIN_PACKAGE_MISMATCH')
+    installed = wp_root/'wp-content/plugins/gf-bulk-rename-counter'/SOURCE
+    require(installed.is_file() and installed.resolve()==installed,'INSTALLED_SOURCE_PATH_MISMATCH')
+    original = installed.read_bytes(); require(blob(original)==SOURCE_BLOB and original==(Path.cwd()/SOURCE).read_bytes(),'INSTALLED_SOURCE_DIFFERS')
+    marker = lab/'armed'; planfile = lab/'plans.jsonl'; changed = mutation(original,o['main_form_id'],target,marker,planfile)
+    backup = lab/'original-source.php'
+    with backup.open('xb') as f: f.write(original)
+    backup.chmod(0o600)
+    report = {'control':'NC02','head':head,'tree':tree,'run':env['GITHUB_RUN_ID'],'attempt':env['GITHUB_RUN_ATTEMPT'],
+              'evidence_class':'AUTHENTIC_INTEGRATED_PENDING','status':'FAIL','form':o['main_form_id'],'target':target,
+              'source_before_sha256':sha(original),'source_mutated_sha256':sha(changed),'source_git_blob':SOURCE_BLOB,'db_version':db,'target_package_sha256':sha(target_zip.read_bytes()),'installed_file_count':len(members),
+              'expected_sha256':sha((lab/'recent-fixture.json').read_bytes()),'state_before':before}
+    out = lab/'reports/nc02-result.json'; write_json(out,report)
+    try:
+        atomic_write(installed,changed); call(['php','-l',installed]); marker.touch(exist_ok=False)
+        call(['node',ROOT/'recent-nc02-browser.cjs','bad'],env)
+        archive = lab/'recent-50.zip'; checked = {'archive_sha256':sha(archive.read_bytes())}
+        receipt = oracle.verify_browser_receipt(lab,'50',o,archive,checked,'authentic')
+        plans = [json.loads(x) for x in planfile.read_text().splitlines()]
+        report.update(reconcile(plans,ids,expected,target,archive)); report['bad_receipt']=receipt
+        report['bad_archive']={'sha256':checked['archive_sha256'],'bytes':archive.stat().st_size}
+        # Require specific defect, not merely a nonzero exit or a setup/receipt error.
+        for flag in ([],['-O']):
+            result = call([sys.executable,*flag,ROOT/'recent-assert.py',lab,'--labels','50','--mode','authentic'],env,allowed=(1,))
+            failed = json.loads((lab/'reports/recent-oracle-50.json').read_text())
+            require(failed.get('status')=='FAIL' and failed.get('reason','').startswith('OCCURRENCE_MISMATCH') and
+                    target['member_name'] in failed['reason'] and 'extra={}' in failed['reason'], 'NC02_WRONG_ORACLE_REJECTION')
+            report['optimized' if flag else 'normal']={'exit':result.returncode,'reason':failed['reason']}
+        report['bad_phase_complete']=True
+        write_json(out,report)
+        archive.rename(lab/'nc02-bad.zip')
+        (lab/'reports/recent-download-50.json').rename(lab/'reports/nc02-bad-receipt.json')
+        (lab/'reports/recent-oracle-50.json').rename(lab/'reports/nc02-bad-oracle.json')
+    except BaseException as exc:
+        report['failure_stage']=str(exc) if isinstance(exc,ControlError) else type(exc).__name__
+        write_json(out,report)
+        raise
+    finally:
+        marker.unlink(missing_ok=True)
+        atomic_write(installed,original)
+        require(installed.read_bytes()==backup.read_bytes() and blob(installed.read_bytes())==SOURCE_BLOB,'RESTORE_MISMATCH')
+        call(['php','-l',installed]); report['restored_sha256']=sha(installed.read_bytes()); report['source_restored']=True
+        write_json(out,report)
+        after=state(); report['state_after']=after; write_json(out,report)
+        require(after==before,'NC02_GF_SOURCE_OR_NEW_STATE_CHANGED')
+    # A new real HTTP request after byte restoration is required to witness runtime recovery.
+    call(['node',ROOT/'recent-nc02-browser.cjs','healthy'],env)
+    healthy = call([sys.executable,ROOT/'recent-assert.py',lab,'--labels','50','--mode','authentic'],env)
+    healthy_result=json.loads((lab/'reports/recent-oracle-50.json').read_text())
+    require(healthy.returncode==0 and healthy_result.get('status')=='PASS' and healthy_result.get('evidence_class')=='AUTHENTIC_CHROMIUM' and healthy_result.get('observed_members')==len(expected),'NC02_HEALTHY_CONTROL_FAILED')
+    require(state()==before,'NC02_POST_RESTORE_STATE_CHANGED')
+    require(installed_snapshot()==members,'NC02_INSTALLED_TREE_RESTORE_MISMATCH')
+    report.update(status='PASS',evidence_class='AUTHENTIC_INTEGRATED',healthy=healthy_result)
+    write_json(out,report)
+    # NC08 is a separate, bounded lab-only real HTTP response discriminator.
+    # It must not be confused with a genuine product rejection.
+    mu = wp_root/'wp-content/mu-plugins/gfbrc-nc08-control.php'
+    require(not mu.exists(),'NC08_EXISTING_MU_PLUGIN')
+    hook = f"""<?php
+add_action('wp_ajax_gfbrc_recent_prepare', static function () {{
+    if (getenv('GITHUB_ACTIONS') !== 'true' || getenv('GITHUB_REPOSITORY') !== 'rezahh107/GF-Bulk-Rename-Counter' ||
+        realpath(ABSPATH) !== '/tmp/brc-wordpress' || home_url() !== 'http://127.0.0.1:8080' ||
+        get_bloginfo('name') !== 'Synthetic BRC Lab' || !is_user_logged_in() ||
+        !current_user_can('gravityforms_view_entries', {o['main_form_id']}) ||
+        ($_SERVER['HTTP_X_BRC_NC08'] ?? '') !== 'synthetic-control' ||
+        ($_POST['form_id'] ?? '') !== '{o['main_form_id']}' || ($_POST['recent_n'] ?? '') !== '501') {{ return; }}
+    wp_send_json_error(['message'=>'Invalid Recent N request'], 500);
+}}, -1000);
+""".encode()
+    try:
+        with mu.open('xb') as f: f.write(hook)
+        call(['php','-l',mu])
+        call(['node',ROOT/'recent-nc02-browser.cjs','nc08'],env)
+    finally:
+        mu.unlink(missing_ok=True)
+    require(not mu.exists() and state()==before and installed_snapshot()==members,'NC08_RESTORE_STATE_CHANGED')
+    report['nc08'] = json.loads((lab/'reports/nc08-result.json').read_text())
+    write_json(out,report)
+    (lab/'auth.cookies').unlink()
+    backup.unlink()
+    print('PASS_NC02_AUTHENTIC_REJECTION_AND_RESTORATION')
+
+if __name__ == '__main__':
+    try: main()
+    except (Exception, KeyboardInterrupt) as exc:
+        # Do not print arbitrary subprocess/HTTP/credential material to public logs.
+        print('NC02_FAILED: '+ (str(exc) if isinstance(exc,ControlError) else type(exc).__name__),file=sys.stderr)
+        sys.exit(1)
