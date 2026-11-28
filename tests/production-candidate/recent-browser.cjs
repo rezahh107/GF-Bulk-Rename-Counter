@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
+const {classify} = require('./recent-rejection.cjs');
 
 (async () => {
   const lab = process.env.BRC_LAB_DIR;
@@ -71,14 +72,32 @@ const {chromium} = require('playwright-core');
       const [result] = await Promise.all([page.waitForEvent('download'), download.click()]);
       assert.equal(result.suggestedFilename(),
         'gfbrc-recent-' + n + '-' + cfg.form + '-' + entries + '-entries-' + files + '-files.zip');
-      await result.saveAs(path.join(lab, 'recent-' + label + '.zip'));
+      const archive = path.join(lab, 'recent-' + label + '.zip');
+      await result.saveAs(archive);
       assert.equal(await result.failure(), null);
+      // The receipt exists only after a genuine Playwright download and saveAs.
+      const receipt = {
+        evidence_class: 'AUTHENTIC_CHROMIUM', producer: 'playwright-download-event',
+        case_id: label, head: process.env.BRC_CANDIDATE_HEAD,
+        run_id: process.env.GITHUB_RUN_ID, attempt_id: process.env.GITHUB_RUN_ATTEMPT,
+        download_file_name: result.suggestedFilename(), archive_name: path.basename(archive),
+        archive_sha256: createHash('sha256').update(fs.readFileSync(archive)).digest('hex'),
+        archive_bytes: fs.statSync(archive).size,
+      };
+      fs.writeFileSync(path.join(lab, 'reports', 'recent-download-' + label + '.json'),
+        JSON.stringify(receipt) + '\n');
     }
     async function deny(response, label, expected) {
-      assert.ok(response.status() >= 400, label + ': ' + response.status());
-      assert.doesNotMatch(response.headers()['content-type'] || '', /application\/zip/);
-      if (expected) assert.match(await response.text(), expected, label);
-      console.log('PASS_RECENT_REJECTED', label, response.status());
+      const body = await response.text();
+      const result = classify(label, response.status(), body,
+        response.headers()['content-type'] || '');
+      fs.writeFileSync(path.join(lab, 'reports', 'recent-rejection-' +
+        label.replace(/[^a-zA-Z0-9_-]+/g, '_') + '.json'),
+        JSON.stringify({case_id: label, head: process.env.BRC_CANDIDATE_HEAD,
+          actual_http_status: response.status(), ...result}) + '\n');
+      assert.equal(result.ok, true, JSON.stringify({label, ...result}));
+      if (expected) assert.match(body, expected, label);
+      console.log('PASS_RECENT_REJECTED', label, response.status(), result.kind);
     }
     const prepare = n => ({action: 'gfbrc_recent_prepare', form_id: String(cfg.form),
       _wpnonce: cfg.nonce, recent_n: String(n)});

@@ -52,17 +52,13 @@ if ($action === 'setup') {
             $values['2'] = wp_json_encode([$extra['url'], $extra['url']]);
         }
         $id = (int)require_recent(GFAPI::add_entry($values));
-        $members = $i === 500 ? [] : ["$key.txt" => $source[$i]];
-        if ($i === 501) {
-            $members["$key-$id.txt"] = $extra;
-            $members["$key-$id-1.txt"] = $extra;
-        }
         if ($i === 499) {
             gform_update_meta($id, 'bdfgf_deleted_file_urls', [$source[$i]['url']], $form);
             gform_update_meta($id, 'bdfgf_files_deleted', 1, $form);
-            $members = [];
         }
-        $entries[] = ['id' => $id, 'members' => (object)$members];
+        // The Oracle reads field/slot occurrences back from genuine GF state.
+        // An expected member-name map would silently collapse duplicates.
+        $entries[] = ['id' => $id];
         if ($i === 1 || $i % 100 === 0) {
             require_recent(GFAPI::add_entry(['form_id' => $small, '3' => "interleaved-$i"] +
                 ($i === 1 ? ['1' => $source[$i]['url']] : [])));
@@ -84,7 +80,17 @@ if ($action === 'setup') {
         'entries' => array_reverse($entries), 'small_source' => $source[1], 'race_source' => $extra,
         'missing_source' => $source[501],
     ];
-    require_recent(file_put_contents($file, wp_json_encode($data)));
+    require_once __DIR__ . '/recent-evidence.php';
+    $data['oracle'] = gfbrc_recent_oracle_build($form, $small, $dir,
+        $upload['baseurl'] . '/gfbrc-recent-fixture');
+    if (array_column($data['oracle']['main'], 'id') !== array_column($data['entries'], 'id')) {
+        throw new RuntimeException('Independent GF source membership contradicts original inserted Entry IDs');
+    }
+    $encoded = wp_json_encode($data);
+    if (!is_string($encoded)) { throw new RuntimeException('Cannot serialize independent GF Oracle'); }
+    require_recent(file_put_contents($file, $encoded));
+    require_recent(file_put_contents($lab . '/recent-oracle-fixture.sha256',
+        hash('sha256', $encoded) . chr(10)));
 } else {
     $data = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
     $form = $data['form'];

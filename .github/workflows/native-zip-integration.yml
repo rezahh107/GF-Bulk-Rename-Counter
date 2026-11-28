@@ -358,6 +358,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export BRC_CANDIDATE_HEAD="$(git rev-parse HEAD)"
+          python3 -m py_compile tests/production-candidate/recent-assert.py tests/production-candidate/recent-oracle-local-tests.py tests/production-candidate/recent-oracle-binding-local-tests.py
+          php -l tests/production-candidate/recent-evidence.php
+          php -l tests/production-candidate/recent-evidence-isolated-test.php
+          php tests/production-candidate/recent-evidence-isolated-test.php | tee "$BRC_LAB_DIR/reports/recent-producer-isolated-test.txt"
+          node --check tests/production-candidate/recent-browser.cjs
+          node --check tests/production-candidate/recent-rejection.cjs
+          node tests/production-candidate/recent-rejection-local-tests.cjs | tee "$BRC_LAB_DIR/reports/recent-rejection-local-tests.txt"
+          BRC_LOCAL_TEST_DIR="$BRC_LAB_DIR/local-oracle-tests" python3 tests/production-candidate/recent-oracle-local-tests.py | tee "$BRC_LAB_DIR/reports/recent-oracle-local-tests.txt"
+          BRC_BINDING_TEST_DIR="$BRC_LAB_DIR/binding-tests" python3 tests/production-candidate/recent-oracle-binding-local-tests.py | tee "$BRC_LAB_DIR/reports/recent-oracle-binding-local-tests.txt"
           chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
           test -n "$chrome"
           mu="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-recent-lab.php"
@@ -366,7 +376,9 @@ jobs:
           cp tests/production-candidate/recent-mu.php "$mu"
           trap 'rm -f "$mu"' EXIT
           BRC_CHROME="$chrome" node tests/production-candidate/recent-browser.cjs | tee "$BRC_LAB_DIR/reports/recent-browser.txt"
-          python3 tests/production-candidate/recent-assert.py "$BRC_LAB_DIR" | tee "$BRC_LAB_DIR/reports/recent-zip.txt"
+          # Trusted source authority comes from pinned lab layout, not the GF fixture JSON.
+          export BRC_TRUSTED_SOURCE_ROOT="$(realpath -e "$BRC_WP_PATH/wp-content/uploads/gfbrc-recent-fixture")"
+          python3 tests/production-candidate/recent-assert.py "$BRC_LAB_DIR" --mode authentic | tee "$BRC_LAB_DIR/reports/recent-zip.txt"
 
       - name: Falsify F-01 repaired ALL manifest against real GF file metadata and races
         shell: bash
@@ -650,6 +662,20 @@ jobs:
             /tmp/brc-lab/reports/recent-zero-browser.txt
             /tmp/brc-lab/recent-zero-cache.jsonl
             /tmp/brc-lab/reports/recent-zip.txt
+            /tmp/brc-lab/reports/recent-oracle-*.json
+            /tmp/brc-lab/reports/recent-download-*.json
+            /tmp/brc-lab/reports/recent-rejection-*.json
+            /tmp/brc-lab/reports/recent-oracle-local-tests.txt
+            /tmp/brc-lab/reports/recent-oracle-binding-local-tests.txt
+            /tmp/brc-lab/binding-tests/a02-binding-results.json
+            /tmp/brc-lab/reports/recent-rejection-local-tests.txt
+            /tmp/brc-lab/reports/recent-producer-isolated-test.txt
+            /tmp/brc-lab/recent-fixture.json
+            /tmp/brc-lab/recent-oracle-fixture.sha256
+            /tmp/brc-lab/recent-*.zip
+            /tmp/brc-lab/local-oracle-tests/local-results.json
+            /tmp/brc-wordpress/wp-content/uploads/gfbrc-recent-fixture/*.txt
+            /tmp/brc-lab/http-server.log
             /tmp/brc-lab/reports/ui-polish/*.png
 
       - name: Summarize qualification evidence
