@@ -6,13 +6,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
-const {classify} = require('./recent-rejection.cjs');
+const {classify, activationValid, classifyHost} = require('./recent-rejection.cjs');
+const host = require('./recent-host-confirmation.cjs');
 
 (async () => {
   const lab = process.env.BRC_LAB_DIR;
   const base = process.env.BRC_BASE_URL;
   const ajax = base + '/wp-admin/admin-ajax.php';
   const adminPost = base + '/wp-admin/admin-post.php';
+  // An independently observed same-run confirmation is mandatory before fixtures.
+  const hostId = host.identity();
+  const preflightBytes = fs.readFileSync(path.join(lab, 'reports/host-preflight.json'));
+  const activationBytes = fs.readFileSync(path.join(lab, 'reports/host-activation.json'));
+  const hostPreflight = JSON.parse(preflightBytes), hostActivation = JSON.parse(activationBytes);
+  const preflightDigest = host.sha(preflightBytes);
+  assert.ok(activationValid(hostPreflight, hostActivation, hostId, preflightDigest), 'HOST_CONFIRMATION_REQUIRED');
   function fixture(action, env = {}) {
     const out = execFileSync('php', [process.env.BRC_WP_CLI, '--path=' + process.env.BRC_WP_PATH,
       '--user=bootstrap_admin', 'eval-file', 'tests/production-candidate/recent-fixture.php'],
@@ -173,7 +181,19 @@ const {classify} = require('./recent-rejection.cjs');
     await deny(await page.request.get(adminPost + '?action=gfbrc_flat_zip_download'), 'GET download');
     const anon = await browser.newContext();
     try {
-      await deny(await anon.request.post(adminPost, {form: request}), 'unauthenticated ZIP');
+      // Re-observe the unchanged real Recent N anonymous request, with its
+      // existing preview payload. The observer does not alter host routing.
+      const observation = await host.observe(anon, request, 'browser', hostId, browser.version());
+      const observationPath = path.join(lab, 'reports/host-browser.json');
+      host.write(observationPath, observation);
+      const decision = classifyHost(observation, hostPreflight, hostActivation, hostId, preflightDigest);
+      host.write(path.join(lab, 'reports/recent-rejection-unauthenticated_ZIP.json'), {
+        ...hostId, case_id: host.CASE, producer: 'host-browser-gate',
+        preflight_sha256: preflightDigest, activation_sha256: host.sha(activationBytes),
+        browser_sha256: host.sha(fs.readFileSync(observationPath)), ...decision
+      });
+      assert.ok(decision.ok, 'HOST_BROWSER_REJECTION_FAILED');
+      console.log('PASS_RECENT_REJECTED', host.CASE, observation.actual_status, decision.kind);
       await deny(await anon.request.post(ajax, {form: prepare(50)}), 'unauthenticated preview');
     } finally { await anon.close(); }
     const actors = fixture('actors');

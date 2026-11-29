@@ -17,7 +17,6 @@ const contracts = Object.freeze({
   'reverse mode conflict': [400, /Ambiguous Entry selection/],
   'out of range': [422, /Invalid Recent N request/],
   'GET download': [405, /POST required/],
-  'unauthenticated ZIP': [403, /Not authorized/],
   'unauthenticated preview': [400, /^0\s*$/],
   'signed-in without Entry permission': [422, /Invalid download request/],
   'viewer uses another session preview': [422, /Recent N changed, expired or was already used/],
@@ -35,6 +34,7 @@ const contracts = Object.freeze({
 });
 
 function classify(label, status, body, contentType) {
+  if (label === 'unauthenticated ZIP') return {ok:false,kind:'HOST_CONFIRMATION_REQUIRED'};
   const contract = contracts[label];
   if (!contract) return {ok: false, kind: 'INVALID_TEST_SETUP', reason: `Unspecified rejection contract: ${label}`};
   const [expectedStatus, expectedReason] = contract;
@@ -56,4 +56,22 @@ function requireRejection(label, status, body, contentType) {
   assert.equal(result.ok, true, JSON.stringify({label, ...result}));
   return result;
 }
-module.exports = {contracts, classify, requireRejection};
+// Fixed before the run, independently supported by WP 6.8.3 admin-post.php:47.
+const EXPECTED_HOST=Object.freeze({wordpress:'6.8.3',php:'8.2.35',action:'gfbrc_flat_zip_download',request_path:'/wp-admin/admin-post.php',method:'POST',anonymous:true,authenticated_handler:true,nopriv_handler:false,host_blob:'f880c41ac26a0cb35f28c9a1362eb5109886cf5a',die_handler_blob:'ac5650ec5df3c9c17d674d18a1effdf4154ada88',product_blob:'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd',origin:'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER',default_handler:true,actual_status:400,response_type:'HTML',response_reason:'WP_DEFAULT_EMPTY_DIE',delivery:'NO_PROTECTED_CONTENT',observation_stage:'HOST_RESPONSE_OBSERVED',playwright_version:'1.55.0'});
+const result=(ok,kind)=>({ok,kind,expected_status:400,expected_origin:EXPECTED_HOST.origin});
+function sameIdentity(r,id){return r && id && Object.keys(id).length===6 && ['repo','pr','head','tree','run','attempt'].every(k=>r[k]===id[k]) && id.repo==='rezahh107/GF-Bulk-Rename-Counter' && id.pr===56 && /^[a-f0-9]{40}$/.test(id.head) && /^[a-f0-9]{40}$/.test(id.tree) && /^[1-9][0-9]*$/.test(id.run) && /^[1-9][0-9]*$/.test(id.attempt);}
+function hostGate(r,id,phase){
+  if(!sameIdentity(r,id)||r.case_id!=='unauthenticated ZIP'||r.phase!==phase||!['preflight','browser'].includes(phase)||r.producer!=='installed-host-observer-and-playwright-http'||!/^[a-f0-9]{32}$/.test(r.request_id||'')) return result(false,'RESPONSE_EVIDENCE_MISMATCH');
+  if(r.delivery==='PROTECTED_CONTENT_DELIVERED') return result(false,'SUCCESSFUL_UNAUTHORIZED_DELIVERY');
+  if(r.actual_status===500) return result(false,'UNEXPECTED_HTTP_500');
+  if(!/^[a-f0-9]{64}$/.test(r.response_sha256||'')||!Number.isInteger(r.response_bytes)||r.response_bytes<1||r.response_bytes>16384||!/^\d+\.\d+\.\d+\.\d+$/.test(r.chromium_version||'')) return result(false,'HOST_CONFIRMATION_FAILURE');
+  return Object.entries(EXPECTED_HOST).every(([k,v])=>r[k]===v)?result(true,EXPECTED_HOST.origin):result(false,'HOST_CONTRACT_CONTRADICTION');
+}
+function activationValid(preflight,activation,id,preflightDigest){
+  return hostGate(preflight,id,'preflight').ok && sameIdentity(activation,id) && activation.case_id==='unauthenticated ZIP' && activation.producer==='host-activation-gate' && /^[a-f0-9]{64}$/.test(preflightDigest||'') && activation.preflight_sha256===preflightDigest && activation.ok===true && activation.kind===EXPECTED_HOST.origin && activation.expected_status===400 && activation.expected_origin===EXPECTED_HOST.origin;
+}
+function classifyHost(current,preflight,activation,id,preflightDigest){
+  if(!activationValid(preflight,activation,id,preflightDigest)) return result(false,'HOST_CONFIRMATION_REQUIRED');
+  return hostGate(current,id,'browser');
+}
+module.exports = {contracts, classify, requireRejection, hostGate, activationValid, classifyHost};

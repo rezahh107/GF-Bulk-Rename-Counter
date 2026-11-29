@@ -280,6 +280,28 @@ jobs:
             echo "$slug activated: $version"
           done
 
+      - name: Independently confirm installed WordPress anonymous host rejection
+        id: host_confirmation
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec >"$BRC_LAB_DIR/private-step-logs/host_confirmation.log" 2>&1
+          trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/host_confirmation.failure"; exit "$rc"' ERR
+          export BRC_CANDIDATE_HEAD="$(git rev-parse HEAD)"
+          export BRC_CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          test -n "$BRC_CHROME"
+          npm install --no-save --ignore-scripts --no-audit --package-lock=false playwright-core@1.55.0
+          php -l tests/production-candidate/recent-host-observer.php
+          node --check tests/production-candidate/recent-host-confirmation.cjs
+          node --check tests/production-candidate/recent-rejection.cjs
+          mu="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-host-observer.php"
+          mkdir -p "$(dirname "$mu")"
+          test ! -e "$mu"
+          cp tests/production-candidate/recent-host-observer.php "$mu"
+          trap 'rm -f "$mu"' EXIT
+          node tests/production-candidate/recent-host-confirmation.cjs
+          node tests/production-candidate/recent-rejection-local-tests.cjs | tee "$BRC_LAB_DIR/reports/recent-rejection-local-tests.txt"
+
       - name: Provision synthetic GF fixtures and prove hook reachability
         id: fixtures
         shell: bash
@@ -468,7 +490,6 @@ jobs:
           chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
           test -n "$chrome"
           BRC_CHROME="$chrome" npm --version
-          npm install --no-save --ignore-scripts --no-audit --package-lock=false playwright-core@1.55.0
           # Native GF source discovery remains exercised by the existing browser driver.
           # Do not print licensed source snippets to public workflow logs.
 
@@ -513,7 +534,6 @@ jobs:
           php tests/production-candidate/recent-evidence-isolated-test.php | tee "$BRC_LAB_DIR/reports/recent-producer-isolated-test.txt"
           node --check tests/production-candidate/recent-browser.cjs
           node --check tests/production-candidate/recent-rejection.cjs
-          node tests/production-candidate/recent-rejection-local-tests.cjs | tee "$BRC_LAB_DIR/reports/recent-rejection-local-tests.txt"
           BRC_LOCAL_TEST_DIR="$BRC_LAB_DIR/local-oracle-tests" python3 tests/production-candidate/recent-oracle-local-tests.py | tee "$BRC_LAB_DIR/reports/recent-oracle-local-tests.txt"
           BRC_BINDING_TEST_DIR="$BRC_LAB_DIR/binding-tests" python3 tests/production-candidate/recent-oracle-binding-local-tests.py | tee "$BRC_LAB_DIR/reports/recent-oracle-binding-local-tests.txt"
           chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
@@ -521,8 +541,11 @@ jobs:
           mu="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-recent-lab.php"
           test ! -e "$mu"
           mkdir -p "$(dirname "$mu")"
+          observer="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-host-observer.php"
+          test ! -e "$observer"
           cp tests/production-candidate/recent-mu.php "$mu"
-          trap 'rm -f "$mu"' EXIT
+          cp tests/production-candidate/recent-host-observer.php "$observer"
+          trap 'rm -f "$mu" "$observer"' EXIT
           BRC_CHROME="$chrome" node tests/production-candidate/recent-browser.cjs | tee "$BRC_LAB_DIR/reports/recent-browser.txt"
           # Trusted source authority comes from pinned lab layout, not the GF fixture JSON.
           export BRC_TRUSTED_SOURCE_ROOT="$(realpath -e "$BRC_WP_PATH/wp-content/uploads/gfbrc-recent-fixture")"
@@ -891,6 +914,7 @@ jobs:
               "packages": "${{ steps.packages.outcome }}",
               "build": "${{ steps.build.outcome }}",
               "activate": "${{ steps.activate.outcome }}",
+              "host_confirmation": "${{ steps.host_confirmation.outcome }}",
               "fixtures": "${{ steps.fixtures.outcome }}",
               "hook_probe": "${{ steps.hook_probe.outcome }}",
               "native_single": "${{ steps.native_single.outcome }}",

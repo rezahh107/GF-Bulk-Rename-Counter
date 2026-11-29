@@ -121,7 +121,7 @@ class EvidenceBoundaryControls(unittest.TestCase):
         self.dir=Path(self.tmp.name).resolve();self.mainlab=self.dir/'lab';self.mainlab.mkdir()
         self.lab=self.mainlab/'nc02';self.lab.mkdir();self.out=self.dir/'out';self.root=self.dir/'sources';self.root.mkdir()
         for root in (self.mainlab,self.lab):(root/'reports').mkdir()
-        self.identity={'head':'a'*40,'tree':'b'*40,'run':'11','attempt':'2','event_head':'c'*40,'production_recent_sha256':'d'*64,'repository':stage.REPOSITORY,'base':stage.BASE,'accepted_a02':stage.ANCESTOR,'event':'pull_request','workflow':'Native WordPress ZIP qualification','job':'authentic-zip','runner_os':'Linux','runner_arch':'X64'}
+        self.identity={'head':'a'*40,'tree':'b'*40,'run':'11','attempt':'2','event_head':'c'*40,'production_recent_sha256':'d'*64,'repository':stage.REPOSITORY,'base':stage.BASE,'accepted_a02':stage.ANCESTOR,'event':'pull_request','pr':56,'workflow':'Native WordPress ZIP qualification','job':'authentic-zip','runner_os':'Linux','runner_arch':'X64'}
         self.outcomes={k:'success' for k in stage.STEP_IDS}
         self.context=patch.multiple(stage,LAB=self.lab,OUT=self.out,SOURCE_ROOT=self.root);self.context.start();self.addCleanup(self.context.stop)
         self.build()
@@ -207,10 +207,17 @@ class EvidenceBoundaryControls(unittest.TestCase):
         (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
         self.json(self.mainlab/'local-oracle-tests/local-results.json',[{'id':k,'check':'PASS'} for k in sorted(stage.ORACLE_CASES)])
         self.json(self.mainlab/'binding-tests/a02-binding-results.json',[{'case':k,'result':'PASS'} for k in sorted(stage.BINDING_CASES)])
-        (r/'recent-rejection-local-tests.txt').write_text('PASS_LOCAL_REJECTION_CLASSIFICATION 131 source-backed-contract-test-evaluations\n')
+        (r/'recent-rejection-local-tests.txt').write_text('PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations\n'+'\n'.join(stage.HR_MARKERS)+'\n')
         (r/'recent-producer-isolated-test.txt').write_text('PASS_ISOLATED_PHP_ORACLE_PRODUCER same_url_slots=2 form_identity=verified deleted=1 empty=1 serialization=verified\n')
         import re
         for label,(status,msg) in stage.LEGACY_CASES.items():self.json(r/('recent-rejection-'+re.sub(r'[^a-zA-Z0-9_-]+','_',label)+'.json'),{'case_id':label,'head':self.identity['head'],'actual_http_status':status,'ok':True,'kind':'EXPECTED_PRODUCT_REJECTION','status':status,'expectedStatus':status,'expectedReason':r'/^0\s*$/' if msg=='0' else ('/'+msg+'/i' if label=='missing source' else '/'+msg+'/'),'actualReason':msg})
+        # Synthetic component records only; not provider observations.
+        hid={k:self.identity[k] for k in ('head','tree','run','attempt')};hid.update(repo=stage.REPOSITORY,pr=56,case_id='unauthenticated ZIP')
+        obs={**hid,'phase':'preflight','producer':'installed-host-observer-and-playwright-http','request_id':'e'*32,'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd','origin':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER','default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','response_bytes':4000,'response_sha256':'b'*64,'observation_stage':'HOST_RESPONSE_OBSERVED','chromium_version':'144.0.0.1','playwright_version':'1.55.0'}
+        self.json(r/'host-preflight.json',obs); pre=m.sha((r/'host-preflight.json').read_bytes())
+        activation={**hid,'producer':'host-activation-gate','preflight_sha256':pre,'ok':True,'kind':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER','expected_status':400,'expected_origin':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER'}
+        self.json(r/'host-activation.json',activation); self.json(r/'host-browser.json',{**obs,'phase':'browser','request_id':'f'*32})
+        self.json(r/'recent-rejection-unauthenticated_ZIP.json',{**activation,'producer':'host-browser-gate','activation_sha256':m.sha((r/'host-activation.json').read_bytes()),'browser_sha256':m.sha((r/'host-browser.json').read_bytes())})
         for label in stage.NATIVE_SCENARIOS:
             scenario='host_folder_collision' if label=='host-only' else label.removeprefix('host-only-'); diagnostic=scenario in ('host_folder_collision','default_equal_within_entry','entry_folder_equal_within_entry','shared_sanitized_upload_collision');self.json(r/(label+'.json'),{'scenario':scenario,'count':1,'required_source_count':2 if diagnostic else 1,'archive_sha256':'7'*64,'state':'NATIVE_ZIP_INTEGRITY_VIOLATION_OBSERVED' if diagnostic else 'PASS_NATIVE_ZIP','diagnostic_only':diagnostic,'negative_wrong_checksum_rejected':not diagnostic,'members':{'d125.jpg':'8'*64}})
         # Raw optional duplicate deliberately withheld; contents never copied.
@@ -240,6 +247,17 @@ class EvidenceBoundaryControls(unittest.TestCase):
             with self.subTest(name=name):
                 p=self.lab/name;original=p.read_bytes();p.unlink();r=self.run_stage(False);self.assertIn('nc02-attribution.json',r['mandatory_blockers']);p.write_bytes(original);__import__('shutil').rmtree(self.out)
         p=self.lab/'reports/nc02-result.json';d=json.loads(p.read_text());d.pop('restored_sha256');self.json(p,d);r=self.run_stage(False);self.assertIn('nc02-attribution.json',r['mandatory_blockers'])
+    def test_HR_failure_retained_but_blocked(self):
+        p=self.mainlab/'reports/host-preflight.json';r=json.loads(p.read_text());r['actual_status']=500;r['response_reason']='OTHER_RESPONSE';r['delivery']='UNKNOWN';self.json(p,r)
+        a=self.mainlab/'reports/host-activation.json';d=json.loads(a.read_text());d.update(ok=False,kind='UNEXPECTED_HTTP_500',preflight_sha256=m.sha(p.read_bytes()));self.json(a,d)
+        reg=self.run_stage(False);self.assertIn('host-contract-result.json',reg['mandatory_blockers']);self.assertEqual(json.loads((self.out/'host-preflight.json').read_text())['actual_status'],500);self.assertFalse(json.loads((self.out/'host-activation.json').read_text())['ok'])
+    def test_HR_missing_or_mismatched_confirmation(self):
+        p=self.mainlab/'reports/host-preflight.json';original=p.read_bytes();p.unlink();reg=self.run_stage(False);self.assertIn('host-preflight.json',reg['mandatory_blockers']);__import__('shutil').rmtree(self.out)
+        r=json.loads(original);r['run']='99';self.json(p,r);reg=self.run_stage(False);self.assertIn('host-preflight.json',reg['mandatory_blockers']);self.assertFalse((self.out/'host-preflight.json').exists())
+    def test_HR_failed_response_cannot_be_promoted(self):
+        p=self.mainlab/'reports/host-browser.json';r=json.loads(p.read_text());r.update(actual_status=403,origin='OTHER_WP_DIE');self.json(p,r)
+        q=self.mainlab/'reports/recent-rejection-unauthenticated_ZIP.json';d=json.loads(q.read_text());d['browser_sha256']=m.sha(p.read_bytes());self.json(q,d)
+        reg=self.run_stage(False);self.assertIn('host-contract-result.json',reg['mandatory_blockers']);self.assertEqual(json.loads((self.out/'host-browser.json').read_text())['actual_status'],403)
     def test_provider_step_skip_blocks(self):
         self.outcomes['lifecycle']='skipped';r=self.run_stage(False);self.assertIn('execution.json',r['mandatory_blockers']);self.assertEqual(json.loads((self.out/'execution.json').read_text())['failed_or_unexecuted'],['lifecycle'])
 

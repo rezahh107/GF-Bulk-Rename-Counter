@@ -163,7 +163,12 @@ def main():
                      'tests/production-candidate/recent-nc02-state.php',
                      'tests/production-candidate/recent-nc02-local-test.py',
                      'tests/production-candidate/recent-nc-derived.py',
-                     'tests/production-candidate/recent-nc-stage.py'}
+                     'tests/production-candidate/recent-nc-stage.py',
+                     'tests/production-candidate/recent-host-observer.php',
+                     'tests/production-candidate/recent-host-confirmation.cjs',
+                     'tests/production-candidate/recent-rejection.cjs',
+                     'tests/production-candidate/recent-rejection-local-tests.cjs',
+                     'tests/production-candidate/recent-browser.cjs'}
     require(set(git('diff','--name-only',PARENT,head).splitlines()) <= allowed_paths,
             'UNAPPROVED_CHILD_SCOPE')
     require(call(['php','-r','echo PHP_VERSION;']).stdout == '8.2.35', 'PHP_PIN_MISMATCH')
