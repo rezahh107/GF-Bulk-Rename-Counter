@@ -26,6 +26,20 @@ BULK_HASH = 'f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4'
 class ControlError(RuntimeError):
     pass
 
+# The accepted independent fixture admits precisely GF fields 1 and 2.
+# Production Plan preserves their canonical *string* representation.
+FIELD_IDS = (1, 2)
+PRODUCER_FIELD_IDS = tuple(str(i) for i in FIELD_IDS)
+
+def producer_field_id(value):
+    require(type(value) is str and value in PRODUCER_FIELD_IDS, 'INVALID_PLAN_FIELD_ID')
+    return FIELD_IDS[PRODUCER_FIELD_IDS.index(value)]
+
+def oracle_field_id(value):
+    require(type(value) is int and value in FIELD_IDS, 'INVALID_ORACLE_FIELD_ID')
+    return value
+
+
 def require(ok, reason):
     if not ok:
         raise ControlError(reason)
@@ -52,10 +66,94 @@ def atomic_write(path, data):
     finally:
         tmp.unlink(missing_ok=True)
 
+PHASE_CLASSES = {
+    'PREPARATION': 'INSTRUMENTATION_PREPARATION_OR_VALIDATION_FAILURE',
+    'INSTRUMENTATION': 'INSTRUMENTATION_PREPARATION_OR_VALIDATION_FAILURE',
+    'BROWSER_BAD': 'BROWSER_OR_HTTP_PHASE_FAILURE',
+    'PLAN_RECONCILIATION': 'PLAN_CAPTURE_OR_RECONCILIATION_FAILURE',
+    'ORACLE_NORMAL': 'INDEPENDENT_ORACLE_REJECTION_MISMATCH',
+    'ORACLE_OPTIMIZED': 'INDEPENDENT_ORACLE_REJECTION_MISMATCH',
+    'RESTORATION': 'RESTORATION_OR_HEALTHY_CONTROL_FAILURE',
+    'HEALTHY': 'RESTORATION_OR_HEALTHY_CONTROL_FAILURE',
+    'NC08': 'BROWSER_OR_HTTP_PHASE_FAILURE',
+    'FINAL_PRESERVATION': 'RESTORATION_OR_HEALTHY_CONTROL_FAILURE',
+}
+
+class CommandError(ControlError):
+    def __init__(self, command, exit_code, code='COMMAND_FAILED', browser=None):
+        super().__init__(code)
+        self.command, self.exit_code, self.browser = command, exit_code, browser
+
+
+def command_class(args):
+    name = Path(str(args[0])).name
+    if name == 'node': return 'NODE_BROWSER'
+    if name == 'php': return 'PHP'
+    if name == 'git': return 'GIT'
+    if str(args[0]) == sys.executable: return 'PYTHON'
+    return 'OTHER'
+
+BROWSER_PHASES = ('bad', 'healthy', 'nc08')
+BROWSER_STAGES = ('START', 'BROWSER_LAUNCH', 'WORKER_REVALIDATION', 'ENTRIES_UI',
+                  'PREVIEW_HTTP', 'PREVIEW_RESULT', 'DOWNLOAD', 'RECEIPT', 'NC08_BASELINE', 'NC08_FAULT')
+
+
 def call(args, env=None, allowed=(0,), timeout=120):
-    p = subprocess.run([str(a) for a in args], env=env, capture_output=True, text=True, timeout=timeout)
-    require(p.returncode in allowed, f'COMMAND_FAILED {Path(str(args[0])).name} exit={p.returncode}')
+    cmd = command_class(args)
+    try:
+        p = subprocess.run([str(a) for a in args], env=env, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise CommandError(cmd, None, 'COMMAND_TIMEOUT') from None
+    if p.returncode not in allowed:
+        browser = None
+        if cmd == 'NODE_BROWSER' and len(args) == 3 and Path(args[1]).name == 'recent-nc02-browser.cjs':
+            rows = [re.fullmatch(r'NC02_BROWSER_FAILURE (bad|healthy|nc08) ([A-Z0-9_]+) ([0-9]{1,3})', x)
+                    for x in p.stderr.splitlines()]
+            rows = [x for x in rows if x is not None]
+            if len(rows) == 1 and rows[0][1] == args[2] and rows[0][2] in BROWSER_STAGES and (int(rows[0][3]) == 0 or 100 <= int(rows[0][3]) <= 599):
+                browser = {'phase':rows[0][1], 'stage':rows[0][2], 'http_status':int(rows[0][3])}
+        raise CommandError(cmd, p.returncode, browser=browser)
     return p
+
+
+class PhaseWitness:
+    """NC02 only. Persist no raw exception, stdout, stderr, or response body."""
+    def __init__(self):
+        self.path = None
+        self.data = None
+        self.seen = []
+
+    def start(self, path, head, tree, env):
+        self.path = path
+        require(not path.exists(), 'NC02_WITNESS_ALREADY_EXISTS')
+        self.data = {'control':'NC02', 'producer':'nc02-phase-witness', 'head':head, 'tree':tree,
+                     'run':env['GITHUB_RUN_ID'], 'attempt':env['GITHUB_RUN_ATTEMPT'],
+                     'status':'STARTED','phase':'PREPARATION','failures':[]}
+        self.flush()
+
+    def flush(self):
+        write_json(self.path, self.data)
+
+    def at(self, phase):
+        require(phase in PHASE_CLASSES, 'INVALID_NC02_PHASE')
+        # Updating diagnostic state must not introduce I/O ahead of restoration.
+        self.data['phase'] = phase
+
+    def failure(self, exc):
+        if self.data is None or any(exc is x for x in self.seen): return
+        self.seen.append(exc)
+        phase = self.data['phase']
+        code = str(exc) if isinstance(exc, ControlError) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}', str(exc)) else 'NC02_PHASE_EXCEPTION'
+        row = {'phase':phase,'classification':PHASE_CLASSES[phase], 'code':code,
+               'executable':exc.command if isinstance(exc, CommandError) else 'PYTHON_VALIDATION',
+               'exit_code':exc.exit_code if isinstance(exc, CommandError) else None}
+        if isinstance(exc, CommandError) and exc.browser is not None: row['browser'] = exc.browser
+        self.data['failures'].append(row); self.data['status'] = 'FAIL'
+        self.flush()
+
+    def success(self):
+        require(not self.data['failures'] and self.data['phase']=='FINAL_PRESERVATION','NC02_WITNESS_NOT_PASS')
+        self.data['status']='PASS'; self.flush()
 
 def git(*args):
     return call(['git', *args]).stdout.strip()
@@ -79,6 +177,9 @@ def mutation(original, form, target, marker, planfile):
     require(blob(original) == SOURCE_BLOB, 'INSTALLED_SOURCE_BLOB_MISMATCH')
     require(original.count(SEAM) == 1, 'MUTATION_SEAM_NOT_UNIQUE')
     require(type(form) is int and form > 0, 'INVALID_FORM')
+    field_id = str(oracle_field_id(target['field_id']))
+    field_literals = ','.join(repr(v) for v in PRODUCER_FIELD_IDS)
+    require(type(target['entry_id']) is int and target['entry_id'] > 0 and type(target['size']) is int and target['size'] >= 0, 'INVALID_TARGET_IDENTITY')
     require(re.fullmatch(r'[a-zA-Z0-9_-]+\.txt', target['member_name']), 'INVALID_TARGET_NAME')
     require(re.fullmatch(r'[a-f0-9]{64}', target['sha256']), 'INVALID_TARGET_HASH')
     for p in (marker, planfile):
@@ -90,11 +191,14 @@ def mutation(original, form, target, marker, planfile):
             }}
             $nc02_before = []; $nc02_after = []; $nc02_bad = []; $nc02_hits = 0;
             foreach ($plan as $nc02_item) {{
+                if (!isset($nc02_item['field_id']) || !in_array($nc02_item['field_id'], [{field_literals}], true)) {{
+                    throw new RuntimeException('NC02 invalid Plan field_id');
+                }}
                 $nc02_record = array_intersect_key($nc02_item, array_flip(['entry_id','field_id','name','size','sha256']));
                 $nc02_before[] = $nc02_record;
                 if ($nc02_item['name'] === '{target['member_name']}' &&
                     $nc02_item['entry_id'] === {int(target['entry_id'])} &&
-                    $nc02_item['field_id'] === {int(target['field_id'])} &&
+                    $nc02_item['field_id'] === '{field_id}' &&
                     $nc02_item['size'] === {int(target['size'])} &&
                     $nc02_item['sha256'] === '{target['sha256']}') {{ ++$nc02_hits; continue; }}
                 $nc02_bad[] = $nc02_item; $nc02_after[] = $nc02_record;
@@ -110,7 +214,18 @@ def mutation(original, form, target, marker, planfile):
     return original.replace(SEAM, php + SEAM)
 
 def member_tuple(r, namekey):
+    require(type(r['size']) is int and r['size'] >= 0, 'INVALID_PLAN_SIZE')
+    require(isinstance(r[namekey], str) and re.fullmatch(r'[a-zA-Z0-9_-]+\.txt', r[namekey]) is not None,
+            'INVALID_PLAN_NAME')
+    require(isinstance(r['sha256'], str) and re.fullmatch(r'[a-f0-9]{64}', r['sha256']) is not None,
+            'INVALID_PLAN_DIGEST')
     return (r[namekey], r['size'], r['sha256'])
+
+
+def occurrence_key(r, producer):
+    require(type(r['entry_id']) is int and r['entry_id'] > 0, 'INVALID_PLAN_ENTRY_ID')
+    field = producer_field_id(r['field_id']) if producer else oracle_field_id(r['field_id'])
+    return (r['entry_id'], field, *member_tuple(r, 'name' if producer else 'member_name'))
 
 def reconcile(plans, ids, expected, target, archive):
     require(len(plans) >= 3, 'NC02_MISSING_PREVIEW_DOWNLOAD_RECHECK_PLAN')
@@ -118,16 +233,17 @@ def reconcile(plans, ids, expected, target, archive):
     missing = member_tuple(target, 'member_name')
     require(good[missing] == 1, 'NC02_TARGET_NOT_UNIQUE')
     bad = good.copy(); bad.subtract([missing]); bad += collections.Counter()
+    expected_ids = collections.Counter(occurrence_key(r, False) for r in expected)
+    target_key = occurrence_key(target, False)
+    require(expected_ids[target_key] == 1, 'NC02_TARGET_NOT_UNIQUE')
+    after_ids = expected_ids.copy(); after_ids.subtract([target_key]); after_ids += collections.Counter()
     for p in plans:
-        require(p['ids'] == ids, 'NC02_WRONG_ENTRY_WINDOW')
+        require(type(p['ids']) is list and all(type(i) is int and i > 0 for i in p['ids']) and p['ids'] == ids, 'NC02_WRONG_ENTRY_WINDOW')
         require(collections.Counter(member_tuple(r, 'name') for r in p['before']) == good, 'NC02_UNMUTATED_PLAN_NOT_COMPLETE')
         require(collections.Counter(member_tuple(r, 'name') for r in p['after']) == bad, 'NC02_BAD_PLAN_NOT_EXACT_TARGET_REMOVAL')
-        before_ids = collections.Counter((r['entry_id'],r['field_id'],*member_tuple(r,'name')) for r in p['before'])
-        expected_ids = collections.Counter((r['entry_id'],r['field_id'],*member_tuple(r,'member_name')) for r in expected)
+        before_ids = collections.Counter(occurrence_key(r, True) for r in p['before'])
         require(before_ids == expected_ids, 'NC02_PLAN_OCCURRENCE_IDENTITY_MISMATCH')
-        expected_ids.subtract([(target['entry_id'],target['field_id'],*missing)])
-        expected_ids += collections.Counter()
-        require(collections.Counter((r['entry_id'],r['field_id'],*member_tuple(r,'name')) for r in p['after']) == expected_ids,
+        require(collections.Counter(occurrence_key(r, True) for r in p['after']) == after_ids,
                 'NC02_BAD_PLAN_OCCURRENCE_IDENTITY_MISMATCH')
     with zipfile.ZipFile(archive) as z:
         require(z.testzip() is None, 'NC02_INVALID_ZIP')
@@ -145,7 +261,7 @@ def snapshot_sources(root):
     require(all(p.is_file() and not p.is_symlink() and p.parent==root for p in paths), 'NC02_UNSAFE_SOURCE_FILE')
     return {p.name:sha(p.read_bytes()) for p in paths}
 
-def main():
+def main(trace):
     env = dict(os.environ)
     require(env.get('GITHUB_ACTIONS') == 'true' and env.get('GITHUB_REPOSITORY') == 'rezahh107/GF-Bulk-Rename-Counter', 'REAL_CI_CONTEXT_REQUIRED')
     require(all(re.fullmatch(r'[1-9][0-9]*',env.get(k,'')) for k in ('GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT')), 'RUN_ATTEMPT_REQUIRED')
@@ -171,6 +287,9 @@ def main():
                      'tests/production-candidate/recent-browser.cjs'}
     require(set(git('diff','--name-only',PARENT,head).splitlines()) <= allowed_paths,
             'UNAPPROVED_CHILD_SCOPE')
+    mainlab = Path(env['BRC_LAB_DIR'])
+    require(mainlab.resolve()==mainlab and (mainlab/'reports').is_dir(), 'UNSAFE_LAB_PATH')
+    trace.start(mainlab/'reports/nc02-execution.json',head,tree,env)
     require(call(['php','-r','echo PHP_VERSION;']).stdout == '8.2.35', 'PHP_PIN_MISMATCH')
     for path, digest in [('/tmp/brc-gravityforms.zip',GF_HASH),('/tmp/brc-bulk-download.zip',BULK_HASH)]:
         require(sha(Path(path).read_bytes()) == digest, 'DEPENDENCY_PACKAGE_DIGEST_MISMATCH')
@@ -194,7 +313,7 @@ def main():
     require(all(snapshot_sources(root).get(k)==v for k,v in existing.items()),'PRIOR_SYNTHETIC_SOURCE_CHANGED')
     env['BRC_TRUSTED_SOURCE_ROOT'] = str(root.resolve()); os.environ.update(env)
     oracle = load_oracle(); o,_ = oracle.read_evidence(lab,'authentic'); ids, expected = oracle.expected_occurrences(o,'50')
-    require(len(ids)==50 and len(expected)>1 and len(o['main'])==501, 'NC02_INDEPENDENT_SUBJECT_INCOMPLETE')
+    require(len(ids)==50 and len(expected)==50 and len(o['main'])==501, 'NC02_INDEPENDENT_SUBJECT_INCOMPLETE')
     target = expected[-1]
     write_json(lab/'nc02-input.json',{'form':o['main_form_id'],'full_count':len(expected),'target':target})
     def state():
@@ -225,6 +344,7 @@ def main():
     installed = wp_root/'wp-content/plugins/gf-bulk-rename-counter'/SOURCE
     require(installed.is_file() and installed.resolve()==installed,'INSTALLED_SOURCE_PATH_MISMATCH')
     original = installed.read_bytes(); require(blob(original)==SOURCE_BLOB and original==(Path.cwd()/SOURCE).read_bytes(),'INSTALLED_SOURCE_DIFFERS')
+    trace.at('INSTRUMENTATION')
     marker = lab/'armed'; planfile = lab/'plans.jsonl'; changed = mutation(original,o['main_form_id'],target,marker,planfile)
     backup = lab/'original-source.php'
     with backup.open('xb') as f: f.write(original)
@@ -236,7 +356,9 @@ def main():
     out = lab/'reports/nc02-result.json'; write_json(out,report)
     try:
         atomic_write(installed,changed); call(['php','-l',installed]); marker.touch(exist_ok=False)
+        trace.at('BROWSER_BAD')
         call(['node',ROOT/'recent-nc02-browser.cjs','bad'],env)
+        trace.at('PLAN_RECONCILIATION')
         archive = lab/'recent-50.zip'; checked = {'archive_sha256':sha(archive.read_bytes())}
         receipt = oracle.verify_browser_receipt(lab,'50',o,archive,checked,'authentic')
         plans = [json.loads(x) for x in planfile.read_text().splitlines()]
@@ -244,6 +366,7 @@ def main():
         report['bad_archive']={'sha256':checked['archive_sha256'],'bytes':archive.stat().st_size}
         # Require specific defect, not merely a nonzero exit or a setup/receipt error.
         for flag in ([],['-O']):
+            trace.at('ORACLE_OPTIMIZED' if flag else 'ORACLE_NORMAL')
             result = call([sys.executable,*flag,ROOT/'recent-assert.py',lab,'--labels','50','--mode','authentic'],env,allowed=(1,))
             failed = json.loads((lab/'reports/recent-oracle-50.json').read_text())
             require(failed.get('status')=='FAIL' and failed.get('reason','').startswith('OCCURRENCE_MISMATCH') and
@@ -255,10 +378,12 @@ def main():
         (lab/'reports/recent-download-50.json').rename(lab/'reports/nc02-bad-receipt.json')
         (lab/'reports/recent-oracle-50.json').rename(lab/'reports/nc02-bad-oracle.json')
     except BaseException as exc:
+        trace.failure(exc)
         report['failure_stage']=str(exc) if isinstance(exc,ControlError) else type(exc).__name__
         write_json(out,report)
         raise
     finally:
+        trace.at('RESTORATION')
         marker.unlink(missing_ok=True)
         atomic_write(installed,original)
         require(installed.read_bytes()==backup.read_bytes() and blob(installed.read_bytes())==SOURCE_BLOB,'RESTORE_MISMATCH')
@@ -267,6 +392,7 @@ def main():
         after=state(); report['state_after']=after; write_json(out,report)
         require(after==before,'NC02_GF_SOURCE_OR_NEW_STATE_CHANGED')
     # A new real HTTP request after byte restoration is required to witness runtime recovery.
+    trace.at('HEALTHY')
     call(['node',ROOT/'recent-nc02-browser.cjs','healthy'],env)
     healthy = call([sys.executable,ROOT/'recent-assert.py',lab,'--labels','50','--mode','authentic'],env)
     healthy_result=json.loads((lab/'reports/recent-oracle-50.json').read_text())
@@ -275,6 +401,7 @@ def main():
     require(installed_snapshot()==members,'NC02_INSTALLED_TREE_RESTORE_MISMATCH')
     report.update(status='PASS',evidence_class='AUTHENTIC_INTEGRATED',healthy=healthy_result)
     write_json(out,report)
+    trace.at('NC08')
     # NC08 is a separate, bounded lab-only real HTTP response discriminator.
     # It must not be confused with a genuine product rejection.
     mu = wp_root/'wp-content/mu-plugins/gfbrc-nc08-control.php'
@@ -296,16 +423,20 @@ add_action('wp_ajax_gfbrc_recent_prepare', static function () {{
         call(['node',ROOT/'recent-nc02-browser.cjs','nc08'],env)
     finally:
         mu.unlink(missing_ok=True)
+    trace.at('FINAL_PRESERVATION')
     require(not mu.exists() and state()==before and installed_snapshot()==members,'NC08_RESTORE_STATE_CHANGED')
     report['nc08'] = json.loads((lab/'reports/nc08-result.json').read_text())
     write_json(out,report)
     (lab/'auth.cookies').unlink()
     backup.unlink()
+    trace.success()
     print('PASS_NC02_AUTHENTIC_REJECTION_AND_RESTORATION')
 
 if __name__ == '__main__':
-    try: main()
+    trace = PhaseWitness()
+    try: main(trace)
     except (Exception, KeyboardInterrupt) as exc:
+        trace.failure(exc)
         # Do not print arbitrary subprocess/HTTP/credential material to public logs.
-        print('NC02_FAILED: '+ (str(exc) if isinstance(exc,ControlError) else type(exc).__name__),file=sys.stderr)
+        print('NC02_FAILED',file=sys.stderr)
         sys.exit(1)

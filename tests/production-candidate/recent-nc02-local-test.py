@@ -21,7 +21,7 @@ class Controls(unittest.TestCase):
         self.a = dict(entry_id=9, field_id=1, member_name='a.txt',size=1,sha256=m.sha(b'a'))
         self.b = dict(entry_id=8, field_id=2, member_name='b.txt',size=1,sha256=m.sha(b'b'))
         self.exp = [self.a,self.b]
-        def asplan(r): return {**{k:v for k,v in r.items() if k!='member_name'},'name':r['member_name']}
+        def asplan(r): return {**{k:v for k,v in r.items() if k!='member_name'},'field_id':str(r['field_id']),'name':r['member_name']}
         self.good = [asplan(r) for r in self.exp]
         self.bad = self.good[:1]
         self.ids = [9,8]
@@ -70,18 +70,91 @@ class Controls(unittest.TestCase):
         m.atomic_write(p,b'original'); self.assertEqual(p.read_bytes(),b'original'); self.assertEqual(p.stat().st_mode&0o777,0o640)
     def test_mutation_source_guard(self):
         with self.assertRaisesRegex(m.ControlError,'BLOB_MISMATCH'): m.mutation(b'wrong',1,self.b,Path('/tmp/brc-lab/nc02/armed'),Path('/tmp/brc-lab/nc02/plans.jsonl'))
-    def test_mutation_generated_php_syntax_only(self):
-        # Deliberately synthetic seam: not an installed-product witness.
+    def test_TC_P01_valid_producer_representation(self):
+        for raw,expected in [('1',1),('2',2)]:
+            self.assertEqual(m.producer_field_id(raw),expected)
+            self.assertEqual(m.oracle_field_id(expected),expected)
+        result=m.reconcile([self.plan]*3,self.ids,self.exp,self.b,self.archive)
+        self.assertEqual((result['full_count'],result['bad_count']),(2,1))
+        self.assertEqual(self.good[0]['field_id'],'1')
+    def test_TC_N01_wrong_field(self):
+        for key,idx in [('before',0),('after',0)]:
+            wrong=[dict(x) for x in self.plan[key]];wrong[idx]['field_id']='2'
+            with self.assertRaisesRegex(m.ControlError,'IDENTITY_MISMATCH'):
+                m.reconcile([{**self.plan,key:wrong}]*3,self.ids,self.exp,self.b,self.archive)
+    def test_TC_N02_invalid_ambiguous_field(self):
+        for raw in [1,2,True,False,None,0,1.0,[],{},'', '0','3','01','02','+1','-1','1.0','1e0',' 1','1 ','1\n','۱','١','1\x00','9999999999999999999999999999']:
+            with self.subTest(raw=raw):
+                with self.assertRaisesRegex(m.ControlError,'INVALID_PLAN_FIELD_ID'):m.producer_field_id(raw)
+                wrong=[{**self.good[0],'field_id':raw},self.good[1]]
+                with self.assertRaisesRegex(m.ControlError,'INVALID_PLAN_FIELD_ID'):
+                    m.reconcile([{**self.plan,'before':wrong}]*3,self.ids,self.exp,self.b,self.archive)
+        for raw in ['1','2',True,False,0,3,1.0,None]:
+            with self.assertRaisesRegex(m.ControlError,'INVALID_ORACLE_FIELD_ID'):m.oracle_field_id(raw)
+    def execute_instrumentation(self, rows):
+        # Exercise the actual generated PHP block. Only two fixed lab filenames
+        # are relocated to this test's temporary directory. No installed WP code.
         original=b'<?php\nfunction manifest($form,$n,$ids,$plan) {\n'+m.SEAM+b'\n}\n'
         old=m.SOURCE_BLOB; m.SOURCE_BLOB=m.blob(original)
         try:
             changed=m.mutation(original,1,self.b,Path('/tmp/brc-lab/nc02/armed'),Path('/tmp/brc-lab/nc02/plans.jsonl'))
-            p=self.dir/'test.php'; p.write_bytes(changed)
-            result=subprocess.run(['php','-l',str(p)],capture_output=True,text=True)
-            self.assertEqual(result.returncode,0,result.stderr)
-            self.assertIn(b'$nc02_hits !== 1',changed)
-            self.assertIn(b'if ($form === 1 && $n === 50',changed)
-        finally: m.SOURCE_BLOB=old
+        finally:m.SOURCE_BLOB=old
+        marker=self.dir/'armed'; marker.touch(); planfile=self.dir/'plans.jsonl';planfile.unlink(missing_ok=True)
+        changed=changed.replace(b'/tmp/brc-lab/nc02/armed',str(marker).encode()).replace(b'/tmp/brc-lab/nc02/plans.jsonl',str(planfile).encode())
+        driver=b"""function get_bloginfo($k) { return 'Synthetic BRC Lab'; }
+function home_url() { return 'http://127.0.0.1:8080'; }
+function wp_json_encode($v) { return json_encode($v); }
+try { $plan = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    echo json_encode(manifest(1, 50, [9,8], $plan));
+} catch (RuntimeException $e) { fwrite(STDERR, $e->getMessage()); exit(7); }
+"""
+        p=self.dir/'test.php';p.write_bytes(changed+driver)
+        lint=subprocess.run(['php','-l',str(p)],capture_output=True,text=True)
+        self.assertEqual(lint.returncode,0,lint.stderr)
+        result=subprocess.run(['php',str(p)],input=json.dumps(rows),capture_output=True,text=True)
+        return result,planfile
+    def test_TC_P02_generated_php_selects_exact_target(self):
+        result,planfile=self.execute_instrumentation(self.good)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout),[self.ids,self.bad])
+        self.assertEqual(json.loads(planfile.read_text()),self.plan)
+    def test_TC_N03_generated_php_zero_hit(self):
+        result,planfile=self.execute_instrumentation(self.bad)
+        self.assertEqual(result.returncode,7);self.assertEqual(result.stderr,'NC02 target mismatch');self.assertFalse(planfile.exists())
+    def test_TC_N04_generated_php_wrong_hit(self):
+        for key,value in [('field_id','1'),('entry_id',7),('name','c.txt'),('size',2),('sha256','f'*64)]:
+            with self.subTest(key=key):
+                result,planfile=self.execute_instrumentation([self.good[0],{**self.good[1],key:value}])
+                self.assertEqual(result.returncode,7);self.assertEqual(result.stderr,'NC02 target mismatch');self.assertFalse(planfile.exists())
+    def test_TC_N05_generated_php_multiple_hit(self):
+        result,planfile=self.execute_instrumentation(self.good+[self.good[1]])
+        self.assertEqual(result.returncode,7);self.assertEqual(result.stderr,'NC02 target mismatch');self.assertFalse(planfile.exists())
+    def test_TC_N02_generated_php_invalid_fields(self):
+        for value in [1,True,None,'01','3',' 2','۲','2.0',[],{}]:
+            result,planfile=self.execute_instrumentation([{**self.good[0],'field_id':value},self.good[1]])
+            self.assertEqual(result.returncode,7);self.assertEqual(result.stderr,'NC02 invalid Plan field_id');self.assertFalse(planfile.exists())
+    def test_TC_N06_reconciliation_exact_entry_field(self):
+        for key,value in [('entry_id',77),('field_id','2')]:
+            wrong=[{**self.good[0],key:value},self.good[1]]
+            with self.assertRaisesRegex(m.ControlError,'IDENTITY_MISMATCH'):
+                m.reconcile([{**self.plan,'before':wrong}]*3,self.ids,self.exp,self.b,self.archive)
+    def test_TC_N07_reconciliation_multiplicity(self):
+        for key,rows in [('before',self.good+[self.good[0]]),('after',self.bad+self.bad)]:
+            with self.assertRaisesRegex(m.ControlError,'NOT_COMPLETE|NOT_EXACT_TARGET'):
+                m.reconcile([{**self.plan,key:rows}]*3,self.ids,self.exp,self.b,self.archive)
+    def test_bounded_command_failure(self):
+        import sys
+        witness=m.PhaseWitness(); p=self.dir/'witness.json'
+        witness.start(p,'a'*40,'b'*40,{'GITHUB_RUN_ID':'5','GITHUB_RUN_ATTEMPT':'2'})
+        witness.at('ORACLE_NORMAL')
+        try: m.call([sys.executable,'-c','import sys; print("not a retained body",file=sys.stderr);sys.exit(7)'])
+        except m.CommandError as exc: witness.failure(exc)
+        else:self.fail('Command failure accepted')
+        d=json.loads(p.read_text());self.assertEqual(d['status'],'FAIL')
+        self.assertEqual(d['failures'],[{'phase':'ORACLE_NORMAL','classification':'INDEPENDENT_ORACLE_REJECTION_MISMATCH','code':'COMMAND_FAILED','executable':'PYTHON','exit_code':7}])
+        self.assertNotIn('not a retained body',p.read_text())
+        witness.at('FINAL_PRESERVATION')
+        with self.assertRaisesRegex(m.ControlError,'WITNESS_NOT_PASS'):witness.success()
 
 class StagingControls(unittest.TestCase):
     def test_missing_required_cannot_complete(self):
@@ -175,11 +248,12 @@ class EvidenceBoundaryControls(unittest.TestCase):
         bad_hash=result['receipt_sha256'];missing=(target['member_name'],target['size'],target['sha256']);reason=f'OCCURRENCE_MISMATCH missing={{ {missing!r}: 1}} extra={{}}'
         failure={**self.meta,'label':'50','evidence_class':'AUTHENTIC_CHROMIUM','status':'FAIL','expected_entry_ids':ids,'reason':reason};self.json(self.lab/'reports/nc02-bad-oracle.json',failure)
         _,_,good,goodmeta=make_receipt(self.lab,'50',nc,full,'healthy');self.json(self.lab/'reports/recent-oracle-50.json',good)
-        def plan(rows):return [{'entry_id':r['entry_id'],'field_id':r['field_id'],'name':r['member_name'],'size':r['size'],'sha256':r['sha256']} for r in rows]
+        def plan(rows):return [{'entry_id':r['entry_id'],'field_id':str(r['field_id']),'name':r['member_name'],'size':r['size'],'sha256':r['sha256']} for r in rows]
         plans=[{'ids':ids,'before':plan(full),'after':plan(bad)}]*3;(self.lab/'plans.jsonl').write_text(''.join(json.dumps(p)+'\n' for p in plans))
         state={'gf':{'entry_count':509,'entry_sha256':'1'*64,'oracle_sha256':'2'*64},'new_state_sha':'3'*64,'sources':{p.name:m.sha(p.read_bytes()) for p in self.root.iterdir()}}
         report={'control':'NC02','head':self.identity['head'],'tree':self.identity['tree'],'run':self.identity['run'],'attempt':self.identity['attempt'],'status':'PASS','evidence_class':'AUTHENTIC_INTEGRATED','form':nc['main_form_id'],'source_before_sha256':self.identity['production_recent_sha256'],'source_mutated_sha256':'e'*64,'restored_sha256':self.identity['production_recent_sha256'],'source_git_blob':'b692c61e682ef973229f7034287ba82bf978ccec','db_version':'11.4.8-MariaDB','expected_sha256':m.sha((self.lab/'recent-fixture.json').read_bytes()),'source_restored':True,'full_count':len(full),'bad_count':len(bad),'plan_observations':3,'bad_phase_complete':True,'target_package_sha256':'4'*64,'installed_file_count':15,'target':target,'normal':{'exit':1,'reason':reason},'optimized':{'exit':1,'reason':reason},'missing':list(missing),'state_before':state,'state_after':state,'bad_archive':badmeta,'bad_receipt':{'receipt_sha256':bad_hash},'healthy':good}
         self.json(self.lab/'reports/nc02-result.json',report)
+        self.json(self.mainlab/'reports/nc02-execution.json',{'control':'NC02','producer':'nc02-phase-witness',**{k:self.identity[k] for k in ('head','tree','run','attempt')},'status':'PASS','phase':'FINAL_PRESERVATION','failures':[]})
         nc08={'control':'NC08','head':self.identity['head'],'run':self.identity['run'],'attempt':self.identity['attempt'],'evidence_class':'ACTUAL_CI_BROWSER_HTTP','status':'PASS_EXPECTED_CLASSIFICATION','baseline_status':422,'injected_status':500,'kind':'UNEXPECTED_HTTP_500','expected_status':422};self.json(self.lab/'reports/nc08-result.json',nc08)
         def mismatch(a,extra=None):
             k=(a['member_name'],a['size'],a['sha256']); return f'OCCURRENCE_MISMATCH missing={{{k!r}: 1}} extra={{{f"{extra!r}: 1" if extra else ""}}}'
@@ -258,6 +332,24 @@ class EvidenceBoundaryControls(unittest.TestCase):
         p=self.mainlab/'reports/host-browser.json';r=json.loads(p.read_text());r.update(actual_status=403,origin='OTHER_WP_DIE');self.json(p,r)
         q=self.mainlab/'reports/recent-rejection-unauthenticated_ZIP.json';d=json.loads(q.read_text());d['browser_sha256']=m.sha(p.read_bytes());self.json(q,d)
         reg=self.run_stage(False);self.assertIn('host-contract-result.json',reg['mandatory_blockers']);self.assertEqual(json.loads((self.out/'host-browser.json').read_text())['actual_status'],403)
+    def test_TC_P03_stage_preserves_exact_raw_plan(self):
+        p=self.lab/'plans.jsonl';raw=p.read_bytes();self.run_stage()
+        self.assertEqual((self.out/'plans.jsonl').read_bytes(),raw)
+        self.assertEqual(json.loads(raw.splitlines()[0])['before'][0]['field_id'],'1')
+    def test_TC_N08_stage_invalid_field_representation(self):
+        p=self.lab/'plans.jsonl';rows=[json.loads(x) for x in p.read_text().splitlines()]
+        rows[0]['before'][0]['field_id']='01';p.write_text(''.join(json.dumps(x)+'\n' for x in rows))
+        r=self.run_stage(False);self.assertIn('plans.jsonl',r['mandatory_blockers']);self.assertFalse((self.out/'plans.jsonl').exists())
+    def test_TC_N08_stage_wrong_valid_field_identity(self):
+        p=self.lab/'plans.jsonl';rows=[json.loads(x) for x in p.read_text().splitlines()]
+        rows[0]['before'][0]['field_id']='2';p.write_text(''.join(json.dumps(x)+'\n' for x in rows))
+        r=self.run_stage(False);self.assertIn('nc02-attribution.json',r['mandatory_blockers'])
+    def test_phase_failure_witness_retained_but_not_pass(self):
+        p=self.mainlab/'reports/nc02-execution.json';d=json.loads(p.read_text());d.update(status='FAIL',phase='RESTORATION',failures=[{'phase':'BROWSER_BAD','classification':'BROWSER_OR_HTTP_PHASE_FAILURE','code':'COMMAND_FAILED','executable':'NODE_BROWSER','exit_code':1,'browser':{'phase':'bad','stage':'PREVIEW_HTTP','http_status':422}}]);self.json(p,d)
+        reg=self.run_stage(False);self.assertEqual(json.loads((self.out/'nc02-execution.json').read_text()),d);self.assertIn('nc02-attribution.json',reg['mandatory_blockers']);self.assertEqual(reg['failure_class'],'EVIDENCE_STAGING_FAILURE')
+    def test_phase_witness_mismatched_binding(self):
+        p=self.mainlab/'reports/nc02-execution.json';d=json.loads(p.read_text());d['run']='999';self.json(p,d)
+        reg=self.run_stage(False);self.assertIn('nc02-execution.json',reg['mandatory_blockers']);self.assertFalse((self.out/'nc02-execution.json').exists())
     def test_provider_step_skip_blocks(self):
         self.outcomes['lifecycle']='skipped';r=self.run_stage(False);self.assertIn('execution.json',r['mandatory_blockers']);self.assertEqual(json.loads((self.out/'execution.json').read_text())['failed_or_unexecuted'],['lifecycle'])
 
