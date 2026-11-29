@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
-const {classify, activationValid, classifyHost} = require('./recent-rejection.cjs');
+const {classify, activationValid, classifyHost, nc08Observe} = require('./recent-rejection.cjs');
 const host = require('./recent-host-confirmation.cjs');
 
 (async () => {
@@ -177,7 +177,10 @@ const host = require('./recent-host-confirmation.cjs');
     ]) {
       await deny(await page.request.post(adminPost, {form: {...request, ...patch}}), label);
     }
-    await deny(await page.request.post(ajax, {form: prepare(501)}), 'out of range');
+    // Observe the same request, without changing its Product contract or locale.
+    const earlierNc08 = await nc08Observe(page.request,prepare(501),'earlier',hostId,Number(setup.form),browser.version(),path.join(lab,'reports/nc08-earlier.json'));
+    assert.equal(earlierNc08.record.status,'PASS','NC08_EARLIER_CONTRACT_NOT_PROVEN');
+    await deny(earlierNc08.response, 'out of range');
     await deny(await page.request.get(adminPost + '?action=gfbrc_flat_zip_download'), 'GET download');
     const anon = await browser.newContext();
     try {

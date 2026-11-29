@@ -5,7 +5,8 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {chromium} = require('playwright-core');
-const {classify} = require('./recent-rejection.cjs');
+const {nc08Observe, nc08Verdict} = require('./recent-rejection.cjs');
+const {execFileSync} = require('node:child_process');
 
 let failureStage = 'START', observedHttpStatus = 0;
 const observedPhase = ['bad','healthy','nc08'].includes(process.argv[2]) ? process.argv[2] : 'bad';
@@ -51,24 +52,35 @@ const observedPhase = ['bad','healthy','nc08'].includes(process.argv[2]) ? proce
     if (phase === 'nc08') {
       const data = {action:'gfbrc_recent_prepare', form_id:String(expected.form),
         _wpnonce:cfg.nonce, recent_n:'501'};
-      const ajax = base + '/wp-admin/admin-ajax.php';
-      failureStage = 'NC08_BASELINE';
-      const normal = await page.request.post(ajax,{form:data});
-      observedHttpStatus = normal.status();
-      const baseline = classify('out of range',normal.status(),await normal.text(),normal.headers()['content-type']);
-      assert.equal(baseline.ok,true,'NC08 healthy expected rejection required');
+      // Read the earlier observation from the same exact native Run, not an old artifact.
+      failureStage = 'NC08_BASELINE'; observedHttpStatus = 0;
+      const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+      const id={repo:process.env.GITHUB_REPOSITORY,pr:56,head:git('rev-parse','HEAD'),tree:git('rev-parse','HEAD^{tree}'),run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
+      const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+      assert.ok(process.env.GITHUB_EVENT_NAME==='pull_request' && event.number===56 && event.pull_request.head.sha===id.head &&
+        id.head===process.env.BRC_CANDIDATE_HEAD && lab==='/tmp/brc-lab/nc02' && process.env.BRC_WP_PATH==='/tmp/brc-wordpress','NC08_CONTEXT_MISMATCH');
+      const form=expected.form;
+      const earlierPath=path.join(path.dirname(lab),'reports/nc08-earlier.json');
+      const earlier=JSON.parse(fs.readFileSync(earlierPath,'utf8'));
+      const earlierForm=JSON.parse(fs.readFileSync(path.join(path.dirname(lab),'recent-fixture.json'),'utf8')).oracle.main_form_id;
+      assert.equal(nc08Verdict(earlier,id,earlierForm,'earlier'),'EXPECTED_PRODUCT_REJECTION','NC08_EARLIER_CONTRACT_NOT_PROVEN');
+      const baselinePath=path.join(lab,'reports/nc08-baseline.json');
+      const {record:baseline}=await nc08Observe(page.request,data,'baseline',id,form,browser.version(),baselinePath,{record:earlier,form:earlierForm});
+      observedHttpStatus=baseline.actual_status;
+      assert.equal(baseline.status,'PASS','NC08_BASELINE_CONTRACT_NOT_PROVEN');
       failureStage = 'NC08_FAULT'; observedHttpStatus = 0;
-      const fault = await page.request.post(ajax,{form:data,headers:{'X-BRC-NC08':'synthetic-control'}});
-      observedHttpStatus = fault.status();
-      const result = classify('out of range',fault.status(),await fault.text(),fault.headers()['content-type']);
-      assert.equal(fault.status(),500,'NC08 must reach actual injected HTTP 500');
-      assert.equal(result.ok,false);
-      assert.equal(result.kind,'UNEXPECTED_HTTP_500');
+      const faultPath=path.join(lab,'reports/nc08-fault.json');
+      const {record:fault}=await nc08Observe(page.request,data,'fault',id,form,browser.version(),faultPath,{record:earlier,form:earlierForm});
+      observedHttpStatus=fault.actual_status;
+      assert.ok(fault.status==='PASS' && fault.effective_locale===baseline.effective_locale && fault.user_locale===baseline.user_locale &&
+        fault.site_locale===baseline.site_locale && fault.runtime_locale===baseline.runtime_locale && fault.instrumentation_sha256===baseline.instrumentation_sha256 && fault.request_id!==baseline.request_id,
+        'NC08_FAULT_CONTRACT_NOT_PROVEN');
+      const digest = p => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
       fs.writeFileSync(path.join(lab,'reports/nc08-result.json'),JSON.stringify({
-        control:'NC08',head:process.env.BRC_CANDIDATE_HEAD,run:process.env.GITHUB_RUN_ID,
-        attempt:process.env.GITHUB_RUN_ATTEMPT,evidence_class:'ACTUAL_CI_BROWSER_HTTP',
-        status:'PASS_EXPECTED_CLASSIFICATION',baseline_status:normal.status(),
-        injected_status:fault.status(),kind:result.kind,expected_status:result.expectedStatus})+'\n',{flag:'wx'});
+        control:'NC08',...id,evidence_class:'ACTUAL_CI_BROWSER_HTTP',status:'PASS_EXPECTED_CLASSIFICATION',
+        baseline_status:baseline.actual_status,injected_status:fault.actual_status,kind:fault.legacy_kind,expected_status:422,
+        earlier_sha256:digest(earlierPath),baseline_sha256:digest(baselinePath),fault_sha256:digest(faultPath),
+        baseline_locale:baseline.effective_locale,correction:baseline.effective_locale==='fa_IR'?'SOURCE_LOCALE_CONDITIONAL':'NONE'})+'\n',{flag:'wx'});
       return;
     }
     failureStage = 'PREVIEW_HTTP'; observedHttpStatus = 0;

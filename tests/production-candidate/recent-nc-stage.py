@@ -84,7 +84,7 @@ def safe_zip(p):
 # Required evidence is a contract, not a count of successful copies.
 NC_REQUIRED = {
     'nc02-result.json', 'nc02-bad-receipt.json', 'recent-download-50.json',
-    'nc08-result.json', 'derived-normal.json', 'derived-optimized.json',
+    'nc08-result.json', 'nc08-earlier.json', 'nc08-baseline.json', 'nc08-fault.json', 'derived-normal.json', 'derived-optimized.json',
     'nc02-bad.zip', 'recent-50.zip', 'plans.jsonl', 'recent-fixture.json',
     'recent-oracle-fixture.sha256', 'nc02-bad-oracle.json', 'recent-oracle-50.json', 'nc02-execution.json',
 }
@@ -313,6 +313,54 @@ def host_decision(r,identity,browser=False):
 def host_matches(r):
     return all(r[k]==v and type(r[k]) is type(v) for k,v in HOST_PREDICATES.items()) and 0<r['response_bytes']<=16384 and r['response_sha256'] is not None and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+',r['chromium_version'] or '') is not None
 
+# NC08 observations have a closed publication schema, on success *or* failure.
+# Proof is separately checked against provider identity, both fixture subjects,
+# the actual installed instrumentation and the source-backed response contract.
+NC08_PHASES=('earlier','baseline','fault')
+NC08_MSG={'EN':'Invalid Recent N request','FA':'درخواست دانلود ورودی‌های اخیر معتبر نیست.'}
+NC08_KINDS=frozenset(('EXPECTED_PRODUCT_REJECTION','NC08_INTENTIONAL_HTTP_500','NC08_BASELINE_STATE_MISMATCH','NC08_PROTECTED_CONTENT_DELIVERED','NC08_BASELINE_STATUS_MISMATCH','NC08_BASELINE_RESPONSE_TYPE_MISMATCH','NC08_BASELINE_LOCALE_MISMATCH','NC08_UNEXPECTED_FAILURE','NC08_BASELINE_EXPECTED_MESSAGE_MISMATCH','NC08_BASELINE_OTHER_INVALID_RESPONSE'))
+NC08_MARKERS=('PASS_NC08_P01','PASS_NC08_N01','PASS_NC08_N02','PASS_NC08_N03','PASS_NC08_N04','PASS_NC08_N05','PASS_NC08_N06','PASS_NC08_N07','PASS_NC08_N08','PASS_NC08_N09','PASS_NC08_N10')
+NC08_IDS={'repo','pr','head','tree','run','attempt'}
+NC08_OBSERVATION_KEYS=NC08_IDS|set('control case_id phase producer evidence_class request_id form action request_path request_count expected_status phase_expected_status expected_kind chromium_version playwright_version actual_status response_type message_class delivery response_bytes response_sha256 observer_bound state_ok request_ok actor_ok nonce_ok handler_ok lab_state_ok product_blob instrumentation_sha256 effective_locale site_locale user_locale runtime_locale translation_class injected legacy_kind kind status'.split())
+
+def nc08_observation(r,identity,phase):
+    bound(r,identity)
+    require(set(r)==NC08_OBSERVATION_KEYS and all(r[k]==identity[k] for k in ('head','tree','run','attempt')) and r['repo']==REPOSITORY and type(r['pr']) is int and r['pr']==56 and identity.get('event')=='pull_request' and identity.get('pr')==56,'NC08_EVIDENCE_MISMATCH')
+    require(r['control']=='NC08' and r['case_id']=='NC08_OUT_OF_RANGE' and r['producer']=='nc08-playwright-http-observer' and r['evidence_class']=='ACTUAL_CI_BROWSER_HTTP' and r['phase']==phase and phase in NC08_PHASES,'NC08_EVIDENCE_MISMATCH')
+    require(isinstance(r['request_id'],str) and re.fullmatch(r'[a-f0-9]{32}',r['request_id']) and type(r['form']) is int and 0<r['form']<=5_000_000 and r['action']=='gfbrc_recent_prepare' and r['request_path']=='/wp-admin/admin-ajax.php' and type(r['request_count']) is int and r['request_count']==501 and type(r['expected_status']) is int and r['expected_status']==422 and type(r['phase_expected_status']) is int and r['phase_expected_status']==(500 if phase=='fault' else 422) and r['expected_kind']==('NC08_INTENTIONAL_HTTP_500' if phase=='fault' else 'EXPECTED_PRODUCT_REJECTION'),'NC08_EVIDENCE_MISMATCH')
+    require(isinstance(r['chromium_version'],str) and re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}',r['chromium_version']) and r['playwright_version']=='1.55.0','NC08_EVIDENCE_MISMATCH')
+    require(type(r['actual_status']) is int and (r['actual_status']==0 or 100<=r['actual_status']<=599) and type(r['response_bytes']) is int and 0<=r['response_bytes']<=2**31-1,'NC08_EVIDENCE_MISMATCH')
+    for k,pattern in [('response_sha256',HEX),('product_blob',HEX40),('instrumentation_sha256',HEX)]:
+        require(r[k] is None or isinstance(r[k],str) and pattern.fullmatch(r[k]),'NC08_EVIDENCE_MISMATCH')
+    require(all(type(r[k]) is bool for k in ('observer_bound','state_ok','injected','request_ok','actor_ok','nonce_ok','handler_ok','lab_state_ok')),'NC08_EVIDENCE_MISMATCH')
+    require(all(r[k] in ('en_US','fa_IR','OTHER') for k in ('effective_locale','site_locale','user_locale','runtime_locale')),'NC08_EVIDENCE_MISMATCH')
+    require(r['translation_class'] in ('NONE','EN','FA','OTHER','LOCALE_CHANGED') and r['message_class'] in ('EN','FA','OTHER') and r['response_type'] in ('NOT_OBSERVED','JSON_ERROR','INVALID_JSON_ERROR','ARCHIVE_OR_ATTACHMENT','HTML','TEXT','OTHER') and r['delivery'] in ('UNKNOWN','NO_PROTECTED_CONTENT','PROTECTED_CONTENT_DELIVERED') and r['legacy_kind'] in ('NOT_OBSERVED','EXPECTED_PRODUCT_REJECTION','UNEXPECTED_REJECTION','UNEXPECTED_HTTP_500','INVALID_TEST_SETUP') and r['kind'] in NC08_KINDS and r['status'] in ('PASS','FAIL'),'NC08_EVIDENCE_MISMATCH')
+    return r
+
+def nc08_result(r,identity):
+    bound(r,identity)
+    keys=NC08_IDS|set('control evidence_class status baseline_status injected_status kind expected_status earlier_sha256 baseline_sha256 fault_sha256 baseline_locale correction'.split())
+    require(set(r)==keys and all(r[k]==identity[k] for k in ('head','tree','run','attempt')) and r['repo']==REPOSITORY and type(r['pr']) is int and r['pr']==56,'NC08_EVIDENCE_MISMATCH')
+    require(r['control']=='NC08' and r['evidence_class']=='ACTUAL_CI_BROWSER_HTTP' and r['status']=='PASS_EXPECTED_CLASSIFICATION' and r['kind']=='UNEXPECTED_HTTP_500' and r['baseline_status']==r['expected_status']==422 and r['injected_status']==500,'NC08_EVIDENCE_MISMATCH')
+    require(all(isinstance(r[k],str) and HEX.fullmatch(r[k]) for k in ('earlier_sha256','baseline_sha256','fault_sha256')) and r['baseline_locale'] in ('en_US','fa_IR') and r['correction']==('SOURCE_LOCALE_CONDITIONAL' if r['baseline_locale']=='fa_IR' else 'NONE'),'NC08_EVIDENCE_MISMATCH')
+    return r
+
+def nc08_verify(observations,result,identity,earlier_form,nc02_form,instrumentation_sha,hashes):
+    nc08_result(result,identity)
+    require(set(observations)==set(NC08_PHASES) and set(hashes)==set(NC08_PHASES) and isinstance(instrumentation_sha,str) and HEX.fullmatch(instrumentation_sha),'NC08_EVIDENCE_MISMATCH')
+    for phase in NC08_PHASES:
+        r=nc08_observation(observations[phase],identity,phase)
+        require(r['form']==(earlier_form if phase=='earlier' else nc02_form) and r['observer_bound'] and r['state_ok'] and all(r[k] for k in ('request_ok','actor_ok','nonce_ok','handler_ok','lab_state_ok')) and r['product_blob']==NC02.SOURCE_BLOB and r['instrumentation_sha256']==(None if phase=='earlier' else instrumentation_sha),'NC08_EVIDENCE_MISMATCH')
+        require(r['status']=='PASS' and r['actual_status']==(500 if phase=='fault' else 422) and r['kind']==('NC08_INTENTIONAL_HTTP_500' if phase=='fault' else 'EXPECTED_PRODUCT_REJECTION') and r['response_type']=='JSON_ERROR' and r['delivery']=='NO_PROTECTED_CONTENT','NC08_EVIDENCE_MISMATCH')
+        require(r['effective_locale'] in ('en_US','fa_IR') and r['effective_locale']==r['user_locale'] and r['site_locale'] in ('en_US','fa_IR') and r['runtime_locale'] in ('en_US','fa_IR') and (phase!='earlier' or r['effective_locale']=='en_US'),'NC08_EVIDENCE_MISMATCH')
+        want='EN' if phase=='fault' or r['effective_locale']=='en_US' else 'FA'
+        require(r['message_class']==want and r['translation_class']==('NONE' if phase=='fault' else want) and r['injected'] is (phase=='fault') and r['legacy_kind']==('UNEXPECTED_HTTP_500' if phase=='fault' else 'EXPECTED_PRODUCT_REJECTION' if want=='EN' else 'UNEXPECTED_REJECTION'),'NC08_EVIDENCE_MISMATCH')
+        # Only the exact two source-derived error envelopes can have a successful digest.
+        known=[json.dumps({'success':False,'data':{'message':NC08_MSG[want]}},ensure_ascii=a,separators=(',',':')).encode() for a in (True,False)]
+        require(any(r['response_sha256']==sha(b) and r['response_bytes']==len(b) for b in known) and result[phase+'_sha256']==hashes[phase],'NC08_EVIDENCE_MISMATCH')
+    early,base,fault=(observations[p] for p in NC08_PHASES)
+    require(len({r['request_id'] for r in observations.values()})==3 and len({r['chromium_version'] for r in observations.values()})==1 and all(base[k]==fault[k] for k in ('effective_locale','site_locale','user_locale','runtime_locale')) and result['baseline_locale']==base['effective_locale'],'NC08_EVIDENCE_MISMATCH')
+
 def projection_specs(identity, event_head):
     """Explicit current preservation producers; never publish their free text."""
     specs={}
@@ -376,7 +424,7 @@ def projection_specs(identity, event_head):
     add('recent-zero-cache.jsonl','recent-zero-instrument.py',cache)
     add('local-oracle-tests/local-results.json','recent-oracle-local-tests.py',lambda raw:case_results(js(raw),ORACLE_CASES,'id','check'))
     add('binding-tests/a02-binding-results.json','recent-oracle-binding-local-tests.py',lambda raw:case_results(js(raw),BINDING_CASES,'case','result'))
-    add('reports/recent-rejection-local-tests.txt','recent-rejection-local-tests.cjs',lambda raw:marker_report(raw,['PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations']+HR_MARKERS))
+    add('reports/recent-rejection-local-tests.txt','recent-rejection-local-tests.cjs',lambda raw:marker_report(raw,['PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations']+HR_MARKERS+list(NC08_MARKERS)))
     add('reports/recent-producer-isolated-test.txt','recent-evidence-isolated-test.php',lambda raw:marker_report(raw,['PASS_ISOLATED_PHP_ORACLE_PRODUCER same_url_slots=2 form_identity=verified deleted=1 empty=1 serialization=verified']))
     for label,(status_code,msg) in LEGACY_CASES.items():
         def reject(raw,label=label,status_code=status_code,msg=msg):
@@ -476,7 +524,7 @@ def stage_evidence(identity,outcomes):
         except Exception as exc:
             registry['not_published'].append({'file':name,'original':meta,'reason':reason(str(exc))})
     def nc02(r):
-        d=safe_fields(r,['control','head','tree','run','attempt','status','evidence_class','form','source_before_sha256','source_mutated_sha256','restored_sha256','expected_sha256','source_restored','full_count','bad_count','plan_observations','bad_phase_complete','target_package_sha256','installed_file_count'])
+        d=safe_fields(r,['control','head','tree','run','attempt','status','evidence_class','form','source_before_sha256','source_mutated_sha256','restored_sha256','expected_sha256','source_restored','full_count','bad_count','plan_observations','bad_phase_complete','target_package_sha256','installed_file_count','nc08_instrumentation_sha256'])
         if 'source_git_blob' in r:
             require(r['source_git_blob']=='b692c61e682ef973229f7034287ba82bf978ccec','NC02_SOURCE_BLOB_MISMATCH'); d['source_git_blob']=r['source_git_blob']
         if 'db_version' in r:
@@ -520,7 +568,10 @@ def stage_evidence(identity,outcomes):
         project(LAB/'reports'/f'{name}.json',f'{name}.json',lambda r:receipt_report(r,identity),exact=True)
     for name in ['nc02-bad-oracle','recent-oracle-50']:
         project(LAB/'reports'/f'{name}.json',f'{name}.json',lambda r:oracle_report(r,identity))
-    project(LAB/'reports/nc08-result.json','nc08-result.json',lambda r:safe_fields(r,['control','head','run','attempt','evidence_class','status','baseline_status','injected_status','kind','expected_status']))
+    for phase in NC08_PHASES:
+        name='nc08-'+phase+'.json'
+        project((LAB.parent if phase=='earlier' else LAB)/'reports'/name,name,lambda r,phase=phase:nc08_observation(r,identity,phase),exact=True)
+    project(LAB/'reports/nc08-result.json','nc08-result.json',lambda r:nc08_result(r,identity),exact=True)
     for mode in ['normal','optimized']:
         def derived(r):
             d=safe_fields(r,['evidence_class','head','tree','run','attempt','optimization','source_archive_sha256','source_receipt_sha256','expected_fixture_sha256'])
@@ -668,7 +719,7 @@ def stage_evidence(identity,outcomes):
             require(d['optimization']==mode and d['source_archive_sha256']==digest(OUT/'recent-50.zip')['sha256'] and d['source_receipt_sha256']==digest(OUT/'recent-download-50.json')['sha256'] and d['expected_fixture_sha256']==digest(OUT/'recent-fixture.json')['sha256'] and all(r['status']=='PASS_EXPECTED_REJECTION' for r in d['results']),'DERIVED_EVIDENCE_MISMATCH')
             derived_witness(d,expected,ids)
         nc08=read('nc08-result.json')
-        require(nc08['control']=='NC08' and nc08['status']=='PASS_EXPECTED_CLASSIFICATION' and nc08['kind']=='UNEXPECTED_HTTP_500' and nc08['injected_status']==500 and nc08['baseline_status']==nc08['expected_status']==422,'NC08_EVIDENCE_MISMATCH')
+        nc08_verify({phase:read('nc08-'+phase+'.json') for phase in NC08_PHASES},nc08,identity,read('main/recent-fixture.json')['oracle']['main_form_id'],o['main_form_id'],report['nc08_instrumentation_sha256'],{phase:digest(OUT/('nc08-'+phase+'.json'))['sha256'] for phase in NC08_PHASES})
         q=OUT/'nc02-attribution.json';q.write_text(json.dumps(witness,sort_keys=True,indent=2)+'\n');registry['files'].append({'file':q.name,'original':None,'projected':digest(q)})
     required.add('nc02-attribution.json')
     try: verify_subjects()

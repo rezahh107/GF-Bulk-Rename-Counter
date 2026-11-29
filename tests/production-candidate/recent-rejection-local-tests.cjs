@@ -54,3 +54,57 @@ assert.equal(responseFacts(400,{'content-type':'text/html'},Buffer.from(empty.re
 assert.equal(responseFacts(400,{'content-type':'text/html'},Buffer.from(empty.replace(css,css+' unexpected')),css).delivery,'UNKNOWN');
 console.log('PASS_HR_N05_HOST_PRODUCT_DISTINCT');
 console.log('PASS_HR_COMPONENT_CONDITIONAL_ACTIVATION');
+
+// NC08 component controls; fixed examples independent of the candidate's reply.
+// These observations are simulated only to exercise the decision consumer.
+const {nc08Response,nc08Verdict}=require('./recent-rejection.cjs');
+const ncId={repo:'rezahh107/GF-Bulk-Rename-Counter',pr:56,head:'1'.repeat(40),tree:'2'.repeat(40),run:'123',attempt:'1'};
+const en='Invalid Recent N request', fa='درخواست دانلود ورودی‌های اخیر معتبر نیست.';
+const envelope=message=>Buffer.from(JSON.stringify({success:false,data:{message}}));
+const jsonHeaders={'content-type':'application/json; charset=UTF-8'};
+function ncRecord(phase,locale,body=envelope(locale==='fa_IR'?fa:en),status=phase==='fault'?500:422,headers=jsonHeaders){
+  const facts=nc08Response(status,headers,body);
+  return {...ncId,control:'NC08',case_id:'NC08_OUT_OF_RANGE',phase,producer:'nc08-playwright-http-observer',evidence_class:'ACTUAL_CI_BROWSER_HTTP',
+    request_id:(phase==='earlier'?'a':phase==='baseline'?'b':'c').repeat(32),form:phase==='earlier'?25:63,
+    action:'gfbrc_recent_prepare',request_path:'/wp-admin/admin-ajax.php',request_count:501,expected_status:422,phase_expected_status:phase==='fault'?500:422,expected_kind:phase==='fault'?'NC08_INTENTIONAL_HTTP_500':'EXPECTED_PRODUCT_REJECTION',chromium_version:'144.0.0.1',playwright_version:'1.55.0',
+    ...facts,observer_bound:true,state_ok:true,request_ok:true,actor_ok:true,nonce_ok:true,handler_ok:true,lab_state_ok:true,product_blob:'b692c61e682ef973229f7034287ba82bf978ccec',instrumentation_sha256:phase==='earlier'?null:'d'.repeat(64),
+    effective_locale:locale,site_locale:'en_US',user_locale:locale,runtime_locale:locale,translation_class:phase==='fault'?'NONE':locale==='fa_IR'?'FA':'EN',injected:phase==='fault',
+    legacy_kind:phase==='fault'?'UNEXPECTED_HTTP_500':locale==='fa_IR'?'UNEXPECTED_REJECTION':'EXPECTED_PRODUCT_REJECTION',kind:phase==='fault'?'NC08_INTENTIONAL_HTTP_500':'EXPECTED_PRODUCT_REJECTION',status:'PASS'};
+}
+const earlier=ncRecord('earlier','en_US'), baseline=ncRecord('baseline','en_US'), persian=ncRecord('baseline','fa_IR');
+const compare={record:earlier,form:25};
+const verdict=(r,phase='baseline',form=63,prior=compare)=>nc08Verdict(r,ncId,form,phase,prior);
+const pass='EXPECTED_PRODUCT_REJECTION';
+assert.equal(verdict(earlier,'earlier',25,null),pass);
+assert.equal(verdict(baseline),pass);
+assert.equal(verdict(persian),pass);
+// WP's default json_encode uses Unicode escapes, verified from the pinned PHP path.
+const escaped=Buffer.from(envelope(fa).toString().replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
+assert.equal(verdict(ncRecord('baseline','fa_IR',escaped)),pass);
+console.log('PASS_NC08_P01');
+assert.equal(verdict({...baseline,actual_status:403}),'NC08_BASELINE_STATUS_MISMATCH');
+console.log('PASS_NC08_N01');
+assert.equal(verdict(ncRecord('baseline','en_US',envelope(en),422,{'content-type':'text/html'})),'NC08_BASELINE_RESPONSE_TYPE_MISMATCH');
+assert.equal(verdict(ncRecord('baseline','en_US',Buffer.from('{"success":true,"data":{"message":"Invalid Recent N request"}}'))),'NC08_BASELINE_RESPONSE_TYPE_MISMATCH');
+console.log('PASS_NC08_N02');
+assert.equal(verdict(ncRecord('baseline','en_US',envelope('Unrelated error'))),'NC08_BASELINE_EXPECTED_MESSAGE_MISMATCH');
+assert.notEqual(verdict({...baseline,translation_class:'FA'}),pass);
+console.log('PASS_NC08_N03');
+for(const r of [{...persian,effective_locale:'en_US'},{...persian,user_locale:'en_US'},{...persian,translation_class:'LOCALE_CHANGED'},{...persian,site_locale:'OTHER'}])assert.notEqual(verdict(r),pass);
+console.log('PASS_NC08_N04');
+for(const r of [{...baseline,state_ok:false},{...baseline,request_ok:false},{...baseline,actor_ok:false},{...baseline,nonce_ok:false},{...baseline,handler_ok:false},{...baseline,lab_state_ok:false},{...baseline,observer_bound:false},{...baseline,form:25},{...baseline,request_count:500},{...baseline,action:'other'},{...baseline,product_blob:'e'.repeat(40)},{...baseline,instrumentation_sha256:null},{...baseline,request_id:earlier.request_id}])assert.notEqual(verdict(r),pass);
+assert.notEqual(verdict(baseline,'baseline',63,{record:earlier,form:63}),pass);
+console.log('PASS_NC08_N05');
+const fault=ncRecord('fault','en_US',envelope(en));assert.equal(verdict(fault,'fault'),'NC08_INTENTIONAL_HTTP_500');
+assert.notEqual(verdict({...fault,phase:'baseline'}),pass);
+assert.notEqual(verdict({...fault,injected:false},'fault'),'NC08_INTENTIONAL_HTTP_500');
+assert.equal(classify('out of range',500,envelope(en).toString(),'application/json').kind,'UNEXPECTED_HTTP_500');
+console.log('PASS_NC08_N06');
+assert.notEqual(verdict({...baseline,evidence_class:'COMPONENT'}),pass);
+console.log('PASS_NC08_N07');
+for(const status of [400,401,404,429,503])assert.notEqual(verdict({...baseline,actual_status:status}),pass);
+console.log('PASS_NC08_N08');
+for(const r of [ncRecord('baseline','en_US',Buffer.from([0x50,0x4b,3,4])),ncRecord('baseline','en_US',envelope(en),422,{...jsonHeaders,'content-disposition':'attachment'}),ncRecord('baseline','en_US',Buffer.from('{"success":false,"data":{"message":"Invalid Recent N request","token":"other"}}')),ncRecord('baseline','en_US',Buffer.from('{"success":false,"data":{"message":"hidden","message":"Invalid Recent N request"}}'))])assert.notEqual(verdict(r),pass);
+console.log('PASS_NC08_N09');
+for(const [k,v] of Object.entries({head:'f'.repeat(40),tree:'f'.repeat(40),run:'124',attempt:'2',case_id:'other',phase:'fault',producer:'other'}))assert.notEqual(verdict({...baseline,[k]:v}),pass);
+console.log('PASS_NC08_N10');

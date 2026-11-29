@@ -284,7 +284,8 @@ def main(trace):
                      'tests/production-candidate/recent-host-confirmation.cjs',
                      'tests/production-candidate/recent-rejection.cjs',
                      'tests/production-candidate/recent-rejection-local-tests.cjs',
-                     'tests/production-candidate/recent-browser.cjs'}
+                     'tests/production-candidate/recent-browser.cjs',
+                     'tests/production-candidate/recent-mu.php'}
     require(set(git('diff','--name-only',PARENT,head).splitlines()) <= allowed_paths,
             'UNAPPROVED_CHILD_SCOPE')
     mainlab = Path(env['BRC_LAB_DIR'])
@@ -414,9 +415,13 @@ add_action('wp_ajax_gfbrc_recent_prepare', static function () {{
         !current_user_can('gravityforms_view_entries', {o['main_form_id']}) ||
         ($_SERVER['HTTP_X_BRC_NC08'] ?? '') !== 'synthetic-control' ||
         ($_POST['form_id'] ?? '') !== '{o['main_form_id']}' || ($_POST['recent_n'] ?? '') !== '501') {{ return; }}
+    $request = $_SERVER['HTTP_X_BRC_NC08_REQUEST'] ?? '';
+    if (($_SERVER['HTTP_X_BRC_NC08_PHASE'] ?? '') !== 'fault' || !preg_match('/\\A[a-f0-9]{{32}}\\z/D', $request)) {{ return; }}
+    header('X-BRC-NC08-Injected: ' . $request);
     wp_send_json_error(['message'=>'Invalid Recent N request'], 500);
 }}, -1000);
 """.encode()
+    report['nc08_instrumentation_sha256']=sha(hook); write_json(out,report)
     try:
         with mu.open('xb') as f: f.write(hook)
         call(['php','-l',mu])

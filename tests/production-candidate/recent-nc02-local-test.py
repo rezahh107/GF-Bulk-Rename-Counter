@@ -252,9 +252,19 @@ class EvidenceBoundaryControls(unittest.TestCase):
         plans=[{'ids':ids,'before':plan(full),'after':plan(bad)}]*3;(self.lab/'plans.jsonl').write_text(''.join(json.dumps(p)+'\n' for p in plans))
         state={'gf':{'entry_count':509,'entry_sha256':'1'*64,'oracle_sha256':'2'*64},'new_state_sha':'3'*64,'sources':{p.name:m.sha(p.read_bytes()) for p in self.root.iterdir()}}
         report={'control':'NC02','head':self.identity['head'],'tree':self.identity['tree'],'run':self.identity['run'],'attempt':self.identity['attempt'],'status':'PASS','evidence_class':'AUTHENTIC_INTEGRATED','form':nc['main_form_id'],'source_before_sha256':self.identity['production_recent_sha256'],'source_mutated_sha256':'e'*64,'restored_sha256':self.identity['production_recent_sha256'],'source_git_blob':'b692c61e682ef973229f7034287ba82bf978ccec','db_version':'11.4.8-MariaDB','expected_sha256':m.sha((self.lab/'recent-fixture.json').read_bytes()),'source_restored':True,'full_count':len(full),'bad_count':len(bad),'plan_observations':3,'bad_phase_complete':True,'target_package_sha256':'4'*64,'installed_file_count':15,'target':target,'normal':{'exit':1,'reason':reason},'optimized':{'exit':1,'reason':reason},'missing':list(missing),'state_before':state,'state_after':state,'bad_archive':badmeta,'bad_receipt':{'receipt_sha256':bad_hash},'healthy':good}
+        report['nc08_instrumentation_sha256']='d'*64
         self.json(self.lab/'reports/nc02-result.json',report)
         self.json(self.mainlab/'reports/nc02-execution.json',{'control':'NC02','producer':'nc02-phase-witness',**{k:self.identity[k] for k in ('head','tree','run','attempt')},'status':'PASS','phase':'FINAL_PRESERVATION','failures':[]})
-        nc08={'control':'NC08','head':self.identity['head'],'run':self.identity['run'],'attempt':self.identity['attempt'],'evidence_class':'ACTUAL_CI_BROWSER_HTTP','status':'PASS_EXPECTED_CLASSIFICATION','baseline_status':422,'injected_status':500,'kind':'UNEXPECTED_HTTP_500','expected_status':422};self.json(self.lab/'reports/nc08-result.json',nc08)
+        # Component-only synthetic observation shapes; not actual CI or HTTP.
+        ids08={**{k:self.identity[k] for k in ('head','tree','run','attempt')},'repo':stage.REPOSITORY,'pr':56}
+        obs08={}
+        for phase,form,locale in [('earlier',main['main_form_id'],'en_US'),('baseline',nc['main_form_id'],'fa_IR'),('fault',nc['main_form_id'],'fa_IR')]:
+            fault=phase=='fault';msg='EN' if fault or locale=='en_US' else 'FA'
+            text={'EN':'Invalid Recent N request','FA':'درخواست دانلود ورودی‌های اخیر معتبر نیست.'}[msg]
+            body=json.dumps({'success':False,'data':{'message':text}},ensure_ascii=True,separators=(',',':')).encode()
+            r={**ids08,'control':'NC08','case_id':'NC08_OUT_OF_RANGE','phase':phase,'producer':'nc08-playwright-http-observer','evidence_class':'ACTUAL_CI_BROWSER_HTTP','request_id':{'earlier':'a','baseline':'b','fault':'c'}[phase]*32,'form':form,'action':'gfbrc_recent_prepare','request_path':'/wp-admin/admin-ajax.php','request_count':501,'expected_status':422,'phase_expected_status':500 if fault else 422,'expected_kind':'NC08_INTENTIONAL_HTTP_500' if fault else 'EXPECTED_PRODUCT_REJECTION','chromium_version':'130.0.0.0','playwright_version':'1.55.0','actual_status':500 if fault else 422,'response_type':'JSON_ERROR','message_class':msg,'delivery':'NO_PROTECTED_CONTENT','response_bytes':len(body),'response_sha256':m.sha(body),'observer_bound':True,'state_ok':True,'request_ok':True,'actor_ok':True,'nonce_ok':True,'handler_ok':True,'lab_state_ok':True,'product_blob':m.SOURCE_BLOB,'instrumentation_sha256':None if phase=='earlier' else 'd'*64,'effective_locale':locale,'site_locale':'en_US','user_locale':locale,'runtime_locale':locale,'translation_class':'NONE' if fault else msg,'injected':fault,'legacy_kind':'UNEXPECTED_HTTP_500' if fault else 'EXPECTED_PRODUCT_REJECTION' if msg=='EN' else 'UNEXPECTED_REJECTION','kind':'NC08_INTENTIONAL_HTTP_500' if fault else 'EXPECTED_PRODUCT_REJECTION','status':'PASS'}
+            f=(self.mainlab if phase=='earlier' else self.lab)/'reports'/('nc08-'+phase+'.json');self.json(f,r);obs08[phase+'_sha256']=m.sha(f.read_bytes())
+        nc08={'control':'NC08',**ids08,'evidence_class':'ACTUAL_CI_BROWSER_HTTP','status':'PASS_EXPECTED_CLASSIFICATION','baseline_status':422,'injected_status':500,'kind':'UNEXPECTED_HTTP_500','expected_status':422,**obs08,'baseline_locale':'fa_IR','correction':'SOURCE_LOCALE_CONDITIONAL'};self.json(self.lab/'reports/nc08-result.json',nc08)
         def mismatch(a,extra=None):
             k=(a['member_name'],a['size'],a['sha256']); return f'OCCURRENCE_MISMATCH missing={{{k!r}: 1}} extra={{{f"{extra!r}: 1" if extra else ""}}}'
         substituted=('nc05-substitution.txt',target['size'],target['sha256']);source_bytes=Path(target['source_path']).read_bytes();corrupted=(target['member_name'],target['size'],m.sha(bytes([source_bytes[0]^1])+source_bytes[1:]))
@@ -281,7 +291,7 @@ class EvidenceBoundaryControls(unittest.TestCase):
         (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
         self.json(self.mainlab/'local-oracle-tests/local-results.json',[{'id':k,'check':'PASS'} for k in sorted(stage.ORACLE_CASES)])
         self.json(self.mainlab/'binding-tests/a02-binding-results.json',[{'case':k,'result':'PASS'} for k in sorted(stage.BINDING_CASES)])
-        (r/'recent-rejection-local-tests.txt').write_text('PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations\n'+'\n'.join(stage.HR_MARKERS)+'\n')
+        (r/'recent-rejection-local-tests.txt').write_text('PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations\n'+'\n'.join(stage.HR_MARKERS+list(stage.NC08_MARKERS))+'\n')
         (r/'recent-producer-isolated-test.txt').write_text('PASS_ISOLATED_PHP_ORACLE_PRODUCER same_url_slots=2 form_identity=verified deleted=1 empty=1 serialization=verified\n')
         import re
         for label,(status,msg) in stage.LEGACY_CASES.items():self.json(r/('recent-rejection-'+re.sub(r'[^a-zA-Z0-9_-]+','_',label)+'.json'),{'case_id':label,'head':self.identity['head'],'actual_http_status':status,'ok':True,'kind':'EXPECTED_PRODUCT_REJECTION','status':status,'expectedStatus':status,'expectedReason':r'/^0\s*$/' if msg=='0' else ('/'+msg+'/i' if label=='missing source' else '/'+msg+'/'),'actualReason':msg})
@@ -352,5 +362,28 @@ class EvidenceBoundaryControls(unittest.TestCase):
         reg=self.run_stage(False);self.assertIn('nc02-execution.json',reg['mandatory_blockers']);self.assertFalse((self.out/'nc02-execution.json').exists())
     def test_provider_step_skip_blocks(self):
         self.outcomes['lifecycle']='skipped';r=self.run_stage(False);self.assertIn('execution.json',r['mandatory_blockers']);self.assertEqual(json.loads((self.out/'execution.json').read_text())['failed_or_unexecuted'],['lifecycle'])
+
+    def test_NC08_staged_exact_contract_and_distinct_fixtures(self):
+        r=self.run_stage(); self.assertEqual(r['status'],'COMPLETE')
+        for phase in stage.NC08_PHASES:
+            name='nc08-'+phase+'.json';source=(self.mainlab if phase=='earlier' else self.lab)/'reports'/name
+            self.assertEqual((self.out/name).read_bytes(),source.read_bytes())
+        self.assertNotEqual(json.loads((self.out/'nc08-earlier.json').read_text())['form'],json.loads((self.out/'nc08-baseline.json').read_text())['form'])
+    def test_NC08_staging_rejects_rehashed_false_pass(self):
+        result=json.loads((self.lab/'reports/nc08-result.json').read_text())
+        paths={p:(self.mainlab if p=='earlier' else self.lab)/'reports'/('nc08-'+p+'.json') for p in stage.NC08_PHASES}
+        original={p:json.loads(f.read_text()) for p,f in paths.items()}
+        for field,value in [('actual_status',500),('response_type','HTML'),('message_class','EN'),('effective_locale','en_US'),('user_locale','OTHER'),('state_ok',False),('request_ok',False),('actor_ok',False),('nonce_ok',False),('handler_ok',False),('lab_state_ok',False),('form',1),('injected',True),('evidence_class','COMPONENT'),('delivery','PROTECTED_CONTENT_DELIVERED'),('run','999'),('response_sha256','f'*64),('instrumentation_sha256','e'*64),('request_id',original['earlier']['request_id'])]:
+            with self.subTest(field=field):
+                obs={p:dict(v) for p,v in original.items()};obs['baseline'][field]=value
+                digests={p:m.sha(json.dumps(v,sort_keys=True).encode()) for p,v in obs.items()};r={**result,**{p+'_sha256':h for p,h in digests.items()}}
+                with self.assertRaisesRegex(RuntimeError,'NC08_EVIDENCE_MISMATCH|EVIDENCE_BINDING_MISMATCH'):
+                    stage.nc08_verify(obs,r,self.identity,1,10,'d'*64,digests)
+    def test_NC08_failed_baseline_retained_but_not_pass(self):
+        p=self.lab/'reports/nc08-baseline.json';d=json.loads(p.read_text());d.update(status='FAIL',kind='NC08_BASELINE_EXPECTED_MESSAGE_MISMATCH',message_class='OTHER',delivery='UNKNOWN');self.json(p,d)
+        q=self.lab/'reports/nc08-result.json';v=json.loads(q.read_text());v['baseline_sha256']=m.sha(p.read_bytes());self.json(q,v)
+        r=self.run_stage(False);self.assertIn('nc02-attribution.json',r['mandatory_blockers']);self.assertEqual(json.loads((self.out/'nc08-baseline.json').read_text()),d)
+    def test_NC08_missing_fault_never_complete(self):
+        (self.lab/'reports/nc08-fault.json').unlink();r=self.run_stage(False);self.assertIn('nc08-fault.json',r['mandatory_blockers']);self.assertIn('nc02-attribution.json',r['mandatory_blockers'])
 
 if __name__=='__main__': unittest.main(verbosity=2)
