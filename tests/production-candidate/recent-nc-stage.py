@@ -319,9 +319,9 @@ def host_matches(r):
 NC08_PHASES=('earlier','baseline','fault')
 NC08_MSG={'EN':'Invalid Recent N request','FA':'درخواست دانلود ورودی‌های اخیر معتبر نیست.'}
 NC08_KINDS=frozenset(('EXPECTED_PRODUCT_REJECTION','NC08_INTENTIONAL_HTTP_500','NC08_BASELINE_STATE_MISMATCH','NC08_PROTECTED_CONTENT_DELIVERED','NC08_BASELINE_STATUS_MISMATCH','NC08_BASELINE_RESPONSE_TYPE_MISMATCH','NC08_BASELINE_LOCALE_MISMATCH','NC08_UNEXPECTED_FAILURE','NC08_BASELINE_EXPECTED_MESSAGE_MISMATCH','NC08_BASELINE_OTHER_INVALID_RESPONSE'))
-NC08_MARKERS=('PASS_NC08_P01','PASS_NC08_N01','PASS_NC08_N02','PASS_NC08_N03','PASS_NC08_N04','PASS_NC08_N05','PASS_NC08_N06','PASS_NC08_N07','PASS_NC08_N08','PASS_NC08_N09','PASS_NC08_N10')
+NC08_MARKERS=('PASS_NC08_P01','PASS_NC08_N01','PASS_NC08_N02','PASS_NC08_N03','PASS_NC08_N04','PASS_NC08_N05','PASS_NC08_N06','PASS_NC08_N07','PASS_NC08_N08','PASS_NC08_N09','PASS_NC08_N10','PASS_OR_P01','PASS_OR_N01','PASS_OR_N02','PASS_OR_N03','PASS_OR_N04','PASS_OR_P02','PASS_OR_N05','PASS_OR_N06','PASS_OR_N07','PASS_OR_N08')
 NC08_IDS={'repo','pr','head','tree','run','attempt'}
-NC08_OBSERVATION_KEYS=NC08_IDS|set('control case_id phase producer evidence_class request_id form action request_path request_count expected_status phase_expected_status expected_kind chromium_version playwright_version actual_status response_type message_class delivery response_bytes response_sha256 observer_bound state_ok request_ok actor_ok nonce_ok handler_ok lab_state_ok product_blob instrumentation_sha256 effective_locale site_locale user_locale runtime_locale translation_class injected legacy_kind kind status'.split())
+NC08_OBSERVATION_KEYS=NC08_IDS|set('control case_id phase producer evidence_class request_id form action request_path request_count expected_status phase_expected_status expected_kind chromium_version playwright_version actual_status response_type message_class delivery response_bytes response_sha256 observer_bound state_ok request_ok actor_ok actor_authenticated actor_identity_ok actor_session_ok actor_form_capability actor_full_access nonce_ok handler_ok lab_state_ok product_blob instrumentation_sha256 effective_locale site_locale user_locale runtime_locale translation_class injected legacy_kind kind status'.split())
 
 def nc08_observation(r,identity,phase):
     bound(r,identity)
@@ -333,6 +333,7 @@ def nc08_observation(r,identity,phase):
     for k,pattern in [('response_sha256',HEX),('product_blob',HEX40),('instrumentation_sha256',HEX)]:
         require(r[k] is None or isinstance(r[k],str) and pattern.fullmatch(r[k]),'NC08_EVIDENCE_MISMATCH')
     require(all(type(r[k]) is bool for k in ('observer_bound','state_ok','injected','request_ok','actor_ok','nonce_ok','handler_ok','lab_state_ok')),'NC08_EVIDENCE_MISMATCH')
+    require(all(r[k] is None or type(r[k]) is bool for k in ('actor_authenticated','actor_identity_ok','actor_session_ok','actor_form_capability','actor_full_access')),'NC08_EVIDENCE_MISMATCH')
     require(all(r[k] in ('en_US','fa_IR','OTHER') for k in ('effective_locale','site_locale','user_locale','runtime_locale')),'NC08_EVIDENCE_MISMATCH')
     require(r['translation_class'] in ('NONE','EN','FA','OTHER','LOCALE_CHANGED') and r['message_class'] in ('EN','FA','OTHER') and r['response_type'] in ('NOT_OBSERVED','JSON_ERROR','INVALID_JSON_ERROR','ARCHIVE_OR_ATTACHMENT','HTML','TEXT','OTHER') and r['delivery'] in ('UNKNOWN','NO_PROTECTED_CONTENT','PROTECTED_CONTENT_DELIVERED') and r['legacy_kind'] in ('NOT_OBSERVED','EXPECTED_PRODUCT_REJECTION','UNEXPECTED_REJECTION','UNEXPECTED_HTTP_500','INVALID_TEST_SETUP') and r['kind'] in NC08_KINDS and r['status'] in ('PASS','FAIL'),'NC08_EVIDENCE_MISMATCH')
     return r
@@ -351,6 +352,7 @@ def nc08_verify(observations,result,identity,earlier_form,nc02_form,instrumentat
     for phase in NC08_PHASES:
         r=nc08_observation(observations[phase],identity,phase)
         require(r['form']==(earlier_form if phase=='earlier' else nc02_form) and r['observer_bound'] and r['state_ok'] and all(r[k] for k in ('request_ok','actor_ok','nonce_ok','handler_ok','lab_state_ok')) and r['product_blob']==NC02.SOURCE_BLOB and r['instrumentation_sha256']==(None if phase=='earlier' else instrumentation_sha),'NC08_EVIDENCE_MISMATCH')
+        require(all(r[k] is True for k in ('actor_authenticated','actor_identity_ok','actor_session_ok')) and any(r[k] is True for k in ('actor_form_capability','actor_full_access')),'NC08_EVIDENCE_MISMATCH')
         require(r['status']=='PASS' and r['actual_status']==(500 if phase=='fault' else 422) and r['kind']==('NC08_INTENTIONAL_HTTP_500' if phase=='fault' else 'EXPECTED_PRODUCT_REJECTION') and r['response_type']=='JSON_ERROR' and r['delivery']=='NO_PROTECTED_CONTENT','NC08_EVIDENCE_MISMATCH')
         require(r['effective_locale'] in ('en_US','fa_IR') and r['effective_locale']==r['user_locale'] and r['site_locale'] in ('en_US','fa_IR') and r['runtime_locale'] in ('en_US','fa_IR') and (phase!='earlier' or r['effective_locale']=='en_US'),'NC08_EVIDENCE_MISMATCH')
         want='EN' if phase=='fault' or r['effective_locale']=='en_US' else 'FA'

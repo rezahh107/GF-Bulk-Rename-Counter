@@ -43,6 +43,20 @@ if ($fault === 'short-selection' || $fault === 'postwrite-source' || $fault === 
     });
 }
 
+// Test-only, source-backed actor contract shared by NC08 observation and fault.
+function gfbrc_nc08_actor_facts(int $form_id): array {
+    $facts = [
+        'actor_authenticated' => is_user_logged_in(),
+        'actor_identity_ok' => wp_get_current_user()->user_login === 'bootstrap_admin',
+        'actor_session_ok' => wp_get_session_token() !== '',
+        'actor_form_capability' => current_user_can('gravityforms_view_entries', $form_id),
+        'actor_full_access' => current_user_can('gform_full_access'),
+    ];
+    $facts['actor_ok'] = $facts['actor_authenticated'] && $facts['actor_identity_ok'] &&
+        $facts['actor_session_ok'] && ($facts['actor_form_capability'] || $facts['actor_full_access']);
+    return $facts;
+}
+
 // NC08: correlate only the two real out-of-range requests and its intentional
 // fault. This observer returns the original translation and never selects a locale.
 $nc08_phase = $_SERVER['HTTP_X_BRC_NC08_PHASE'] ?? '';
@@ -63,7 +77,7 @@ if (getenv('GITHUB_ACTIONS') === 'true' && getenv('GITHUB_REPOSITORY') === 'reza
         $effective = $locale_class(determine_locale());
         $source = file_get_contents(WP_PLUGIN_DIR . '/gf-bulk-rename-counter/includes/class-recent_download.php');
         $request_ok = $canonical && $keys === ['_wpnonce','action','form_id','recent_n'];
-        $actor_ok = is_user_logged_in() && wp_get_current_user()->user_login === 'bootstrap_admin' && current_user_can('gravityforms_view_entries', $form_id);
+        $actor = gfbrc_nc08_actor_facts($form_id);
         $nonce_ok = $canonical && is_string($_POST['_wpnonce'] ?? null) && (bool)wp_verify_nonce(wp_unslash($_POST['_wpnonce']), 'gfbrc_independent_flat_zip_' . $form_id);
         $handler_ok = has_action('wp_ajax_gfbrc_recent_prepare', ['GFBulkRename\\Recent_Download','prepare']) !== false;
         $lab_state_ok = is_file(WPMU_PLUGIN_DIR . '/gfbrc-nc08-control.php') === ($nc08_phase !== 'earlier') &&
@@ -77,8 +91,9 @@ if (getenv('GITHUB_ACTIONS') === 'true' && getenv('GITHUB_REPOSITORY') === 'reza
             'user_locale' => $locale_class(get_user_locale()), 'runtime_locale' => $locale_class(get_locale()),
             'product_blob' => sha1('blob ' . strlen($source) . "\0" . $source),
             'instrumentation_sha256' => is_file(WPMU_PLUGIN_DIR . '/gfbrc-nc08-control.php') ? hash_file('sha256', WPMU_PLUGIN_DIR . '/gfbrc-nc08-control.php') : null,
-            'request_ok'=>$request_ok, 'actor_ok'=>$actor_ok, 'nonce_ok'=>$nonce_ok, 'handler_ok'=>$handler_ok, 'lab_state_ok'=>$lab_state_ok,
-            'state_ok'=>$request_ok && $actor_ok && $nonce_ok && $handler_ok && $lab_state_ok,
+            ...$actor,
+            'request_ok'=>$request_ok, 'nonce_ok'=>$nonce_ok, 'handler_ok'=>$handler_ok, 'lab_state_ok'=>$lab_state_ok,
+            'state_ok'=>$request_ok && $actor['actor_ok'] && $nonce_ok && $handler_ok && $lab_state_ok,
         ];
         header('X-BRC-NC08-Observed: ' . base64_encode(json_encode($record)));
         add_filter('gettext', static function ($translation, $text, $domain) use ($effective, $locale_class) {

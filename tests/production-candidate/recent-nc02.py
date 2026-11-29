@@ -411,8 +411,10 @@ def main(trace):
 add_action('wp_ajax_gfbrc_recent_prepare', static function () {{
     if (getenv('GITHUB_ACTIONS') !== 'true' || getenv('GITHUB_REPOSITORY') !== 'rezahh107/GF-Bulk-Rename-Counter' ||
         realpath(ABSPATH) !== '/tmp/brc-wordpress' || home_url() !== 'http://127.0.0.1:8080' ||
-        get_bloginfo('name') !== 'Synthetic BRC Lab' || !is_user_logged_in() ||
-        !current_user_can('gravityforms_view_entries', {o['main_form_id']}) ||
+        get_bloginfo('name') !== 'Synthetic BRC Lab' || !function_exists('gfbrc_nc08_actor_facts') ||
+        !gfbrc_nc08_actor_facts({o['main_form_id']})['actor_ok'] ||
+        !is_string($_POST['_wpnonce'] ?? null) ||
+        !wp_verify_nonce(wp_unslash($_POST['_wpnonce']), 'gfbrc_independent_flat_zip_' . {o['main_form_id']}) ||
         ($_SERVER['HTTP_X_BRC_NC08'] ?? '') !== 'synthetic-control' ||
         ($_POST['form_id'] ?? '') !== '{o['main_form_id']}' || ($_POST['recent_n'] ?? '') !== '501') {{ return; }}
     $request = $_SERVER['HTTP_X_BRC_NC08_REQUEST'] ?? '';

@@ -179,8 +179,9 @@ const host = require('./recent-host-confirmation.cjs');
     }
     // Observe the same request, without changing its Product contract or locale.
     const earlierNc08 = await nc08Observe(page.request,prepare(501),'earlier',hostId,Number(setup.form),browser.version(),path.join(lab,'reports/nc08-earlier.json'));
-    assert.equal(earlierNc08.record.status,'PASS','NC08_EARLIER_CONTRACT_NOT_PROVEN');
+    // Retain ordinary response evidence independently of NC08 readiness.
     await deny(earlierNc08.response, 'out of range');
+    assert.equal(earlierNc08.record.status,'PASS','NC08_EARLIER_CONTRACT_NOT_PROVEN');
     await deny(await page.request.get(adminPost + '?action=gfbrc_flat_zip_download'), 'GET download');
     const anon = await browser.newContext();
     try {

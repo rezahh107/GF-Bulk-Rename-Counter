@@ -110,6 +110,13 @@ function nc08Response(status,headers,bytes) {
     message_class:message,delivery:archive?'PROTECTED_CONTENT_DELIVERED':shape&&message!=='OTHER'?'NO_PROTECTED_CONTENT':'UNKNOWN',
     response_bytes:bytes.length,response_sha256:require('node:crypto').createHash('sha256').update(bytes).digest('hex')};
 }
+const NC08_ACTOR_REQUIRED=['actor_authenticated','actor_identity_ok','actor_session_ok'];
+const NC08_ACTOR_ALTERNATIVES=['actor_form_capability','actor_full_access'];
+function nc08ActorValid(r) {
+  return r.actor_ok===true && NC08_ACTOR_REQUIRED.every(k=>r[k]===true) &&
+    NC08_ACTOR_ALTERNATIVES.every(k=>r[k]===null || typeof r[k]==='boolean') &&
+    NC08_ACTOR_ALTERNATIVES.some(k=>r[k]===true);
+}
 function nc08Verdict(r,id,form,phase,earlier=null) {
   if (!sameIdentity(r,id) || r.control!=='NC08' || r.case_id!=='NC08_OUT_OF_RANGE' || r.phase!==phase || !NC08_PHASES.includes(phase) ||
       r.producer!==NC08_PRODUCER || r.evidence_class!=='ACTUAL_CI_BROWSER_HTTP' || r.form!==form ||
@@ -119,7 +126,7 @@ function nc08Verdict(r,id,form,phase,earlier=null) {
   if (r.delivery==='PROTECTED_CONTENT_DELIVERED') return 'NC08_PROTECTED_CONTENT_DELIVERED';
   if (r.actual_status!==(phase==='fault'?500:422)) return phase==='fault'?'NC08_UNEXPECTED_FAILURE':'NC08_BASELINE_STATUS_MISMATCH';
   if (r.response_type!=='JSON_ERROR') return 'NC08_BASELINE_RESPONSE_TYPE_MISMATCH';
-  if (r.state_ok!==true || !['request_ok','actor_ok','nonce_ok','handler_ok','lab_state_ok'].every(k=>r[k]===true) || r.product_blob!==NC08_PRODUCT || r.observer_bound!==true ||
+  if (r.state_ok!==true || !nc08ActorValid(r) || !['request_ok','nonce_ok','handler_ok','lab_state_ok'].every(k=>r[k]===true) || r.product_blob!==NC08_PRODUCT || r.observer_bound!==true ||
       (phase==='earlier'?r.instrumentation_sha256!==null:! /^[a-f0-9]{64}$/.test(r.instrumentation_sha256||''))) return 'NC08_BASELINE_STATE_MISMATCH';
   if (!Object.hasOwn(NC08_MESSAGES,r.effective_locale) || r.effective_locale!==r.user_locale || !Object.hasOwn(NC08_MESSAGES,r.site_locale) || !Object.hasOwn(NC08_MESSAGES,r.runtime_locale) ||
       (phase==='earlier' && r.effective_locale!=='en_US')) return 'NC08_BASELINE_LOCALE_MISMATCH';
@@ -142,7 +149,7 @@ async function nc08Observe(request,formData,phase,id,form,chromiumVersion,output
     form,action:NC08_ACTION,request_path:NC08_ROUTE,request_count:501,expected_status:422,phase_expected_status:phase==='fault'?500:422,expected_kind:phase==='fault'?'NC08_INTENTIONAL_HTTP_500':'EXPECTED_PRODUCT_REJECTION',
     chromium_version:chromiumVersion,playwright_version:require('playwright-core/package.json').version,
     actual_status:0,response_type:'NOT_OBSERVED',message_class:'OTHER',delivery:'UNKNOWN',response_bytes:0,response_sha256:null,
-    observer_bound:false,state_ok:false,request_ok:false,actor_ok:false,nonce_ok:false,handler_ok:false,lab_state_ok:false,product_blob:null,instrumentation_sha256:null,effective_locale:'OTHER',site_locale:'OTHER',user_locale:'OTHER',runtime_locale:'OTHER',
+    observer_bound:false,state_ok:false,request_ok:false,actor_ok:false,actor_authenticated:null,actor_identity_ok:null,actor_session_ok:null,actor_form_capability:null,actor_full_access:null,nonce_ok:false,handler_ok:false,lab_state_ok:false,product_blob:null,instrumentation_sha256:null,effective_locale:'OTHER',site_locale:'OTHER',user_locale:'OTHER',runtime_locale:'OTHER',
     translation_class:'NONE',injected:false,legacy_kind:'NOT_OBSERVED'};
   let response;
   try {
@@ -164,6 +171,8 @@ async function nc08Observe(request,formData,phase,id,form,chromiumVersion,output
       obs.run===id.run && obs.attempt===id.attempt && obs.form===form) {
       r.observer_bound=true;
       for(const k of ['request_ok','actor_ok','nonce_ok','handler_ok','lab_state_ok']) r[k]=obs[k]===true;
+      for(const k of NC08_ACTOR_REQUIRED) r[k]=typeof obs[k]==='boolean'?obs[k]:null;
+      for(const k of NC08_ACTOR_ALTERNATIVES) r[k]=typeof obs[k]==='boolean'?obs[k]:null;
       r.state_ok=obs.state_ok===true && (!h['x-brc-nc08-injected']||r.injected);
       if(/^[a-f0-9]{40}$/.test(obs.product_blob||''))r.product_blob=obs.product_blob;
       if(/^[a-f0-9]{64}$/.test(obs.instrumentation_sha256||''))r.instrumentation_sha256=obs.instrumentation_sha256;

@@ -67,7 +67,7 @@ function ncRecord(phase,locale,body=envelope(locale==='fa_IR'?fa:en),status=phas
   return {...ncId,control:'NC08',case_id:'NC08_OUT_OF_RANGE',phase,producer:'nc08-playwright-http-observer',evidence_class:'ACTUAL_CI_BROWSER_HTTP',
     request_id:(phase==='earlier'?'a':phase==='baseline'?'b':'c').repeat(32),form:phase==='earlier'?25:63,
     action:'gfbrc_recent_prepare',request_path:'/wp-admin/admin-ajax.php',request_count:501,expected_status:422,phase_expected_status:phase==='fault'?500:422,expected_kind:phase==='fault'?'NC08_INTENTIONAL_HTTP_500':'EXPECTED_PRODUCT_REJECTION',chromium_version:'144.0.0.1',playwright_version:'1.55.0',
-    ...facts,observer_bound:true,state_ok:true,request_ok:true,actor_ok:true,nonce_ok:true,handler_ok:true,lab_state_ok:true,product_blob:'b692c61e682ef973229f7034287ba82bf978ccec',instrumentation_sha256:phase==='earlier'?null:'d'.repeat(64),
+    ...facts,observer_bound:true,state_ok:true,request_ok:true,actor_ok:true,actor_authenticated:true,actor_identity_ok:true,actor_session_ok:true,actor_form_capability:true,actor_full_access:false,nonce_ok:true,handler_ok:true,lab_state_ok:true,product_blob:'b692c61e682ef973229f7034287ba82bf978ccec',instrumentation_sha256:phase==='earlier'?null:'d'.repeat(64),
     effective_locale:locale,site_locale:'en_US',user_locale:locale,runtime_locale:locale,translation_class:phase==='fault'?'NONE':locale==='fa_IR'?'FA':'EN',injected:phase==='fault',
     legacy_kind:phase==='fault'?'UNEXPECTED_HTTP_500':locale==='fa_IR'?'UNEXPECTED_REJECTION':'EXPECTED_PRODUCT_REJECTION',kind:phase==='fault'?'NC08_INTENTIONAL_HTTP_500':'EXPECTED_PRODUCT_REJECTION',status:'PASS'};
 }
@@ -108,3 +108,30 @@ for(const r of [ncRecord('baseline','en_US',Buffer.from([0x50,0x4b,3,4])),ncReco
 console.log('PASS_NC08_N09');
 for(const [k,v] of Object.entries({head:'f'.repeat(40),tree:'f'.repeat(40),run:'124',attempt:'2',case_id:'other',phase:'fault',producer:'other'}))assert.notEqual(verdict({...baseline,[k]:v}),pass);
 console.log('PASS_NC08_N10');
+
+// OR: separate the mandatory actor properties from alternative capability evidence.
+assert.equal(verdict(baseline),pass);
+assert.equal(verdict({...baseline,actor_form_capability:false,actor_full_access:true}),pass);
+console.log('PASS_OR_P01');
+assert.notEqual(verdict({...baseline,actor_identity_ok:false}),pass);
+console.log('PASS_OR_N01');
+for(const fields of [{actor_form_capability:false,actor_full_access:false},{actor_form_capability:null,actor_full_access:null}])assert.notEqual(verdict({...baseline,...fields}),pass);
+console.log('PASS_OR_N02');
+for(const fields of [{form:25},{case_id:'other'},{request_count:500}])assert.notEqual(verdict({...baseline,...fields}),pass);
+console.log('PASS_OR_N03');
+for(const fields of [{head:'f'.repeat(40)},{run:'124'},{attempt:'2'},{tree:'f'.repeat(40)}])assert.notEqual(verdict({...baseline,...fields}),pass);
+console.log('PASS_OR_N04');
+for(const direct of [false,null]) {
+  const ordinary={...earlier,actor_form_capability:direct,actor_full_access:true};
+  assert.equal(verdict(ordinary,'earlier',25,null),pass);
+  assert.equal(classify('out of range',422,envelope(en).toString(),'application/json').kind,pass);
+}
+console.log('PASS_OR_P02');
+for(const k of ['actor_authenticated','actor_identity_ok','actor_session_ok','actor_ok','nonce_ok'])for(const v of [false,null])assert.notEqual(verdict({...baseline,[k]:v}),pass);
+console.log('PASS_OR_N05');
+assert.notEqual(verdict({...baseline,delivery:'PROTECTED_CONTENT_DELIVERED'}),pass);
+console.log('PASS_OR_N06');
+assert.notEqual(verdict({...baseline,message_class:'OTHER'}),pass);
+console.log('PASS_OR_N07');
+assert.notEqual(verdict({...baseline,actor_authenticated:false,actor_identity_ok:false,actor_session_ok:false,actor_form_capability:true,actor_full_access:true}),pass);
+console.log('PASS_OR_N08');
