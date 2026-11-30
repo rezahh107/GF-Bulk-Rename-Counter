@@ -55,16 +55,18 @@ def write_json(p, value):
 
 def atomic_write(path, data):
     mode = path.stat().st_mode & 0o777
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.nc02-', delete=False) as f:
-        tmp = Path(f.name)
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
+    tmp = None
     try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.nc02-', delete=False) as f:
+            tmp = Path(f.name)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
         tmp.chmod(mode)
         os.replace(tmp, path)
     finally:
-        tmp.unlink(missing_ok=True)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 PHASE_CLASSES = {
     'PREPARATION': 'INSTRUMENTATION_PREPARATION_OR_VALIDATION_FAILURE',

@@ -543,9 +543,9 @@ jobs:
           mkdir -p "$(dirname "$mu")"
           observer="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-host-observer.php"
           test ! -e "$observer"
+          trap 'rm -f "$mu" "$observer"' EXIT
           cp tests/production-candidate/recent-mu.php "$mu"
           cp tests/production-candidate/recent-host-observer.php "$observer"
-          trap 'rm -f "$mu" "$observer"' EXIT
           BRC_CHROME="$chrome" node tests/production-candidate/recent-browser.cjs | tee "$BRC_LAB_DIR/reports/recent-browser.txt"
           # Trusted source authority comes from pinned lab layout, not the GF fixture JSON.
           export BRC_TRUSTED_SOURCE_ROOT="$(realpath -e "$BRC_WP_PATH/wp-content/uploads/gfbrc-recent-fixture")"

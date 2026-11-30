@@ -6,12 +6,29 @@ import unittest
 from pathlib import Path
 import zipfile
 import subprocess
+import os
+from unittest.mock import patch
+from textwrap import dedent
 
 spec = importlib.util.spec_from_file_location('nc02', Path(__file__).with_name('recent-nc02.py'))
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 stage_spec=importlib.util.spec_from_file_location('stage',Path(__file__).with_name('recent-nc-stage.py'))
 stage=importlib.util.module_from_spec(stage_spec);stage_spec.loader.exec_module(stage)
+
+def oracle_case_rows():
+    rows=[]
+    for case in sorted(stage.ORACLE_CASES):
+        row={'id':case,'check':'PASS'}
+        if case=='NC04_same_name_positive':
+            row['observed']={'observed_members':2,'expected_entries_with_files':2,'expected_occurrences':2,'observable_identity_limit':True,'archive_sha256':'a'*64}
+        elif case=='NC04_same_name_loss':
+            row['observed']=f"OCCURRENCE_MISMATCH missing={{}} extra={ {('same.txt',1,m.sha(b'z')):1} }"
+        else:
+            expected='PASS' if case in ('POSITIVE_ALL','POSITIVE_ALL_O') else 'REJECT'
+            row.update(expected=expected,observed=expected,exit=0 if expected=='PASS' else 1)
+        rows.append(row)
+    return rows
 
 class Controls(unittest.TestCase):
     def setUp(self):
@@ -68,6 +85,49 @@ class Controls(unittest.TestCase):
         p=self.dir/'source.php'; p.write_bytes(b'original'); p.chmod(0o640)
         m.atomic_write(p,b'mutation'); self.assertEqual(p.read_bytes(),b'mutation')
         m.atomic_write(p,b'original'); self.assertEqual(p.read_bytes(),b'original'); self.assertEqual(p.stat().st_mode&0o777,0o640)
+    def test_atomic_write_failure_cleanup(self):
+        for target in ('os.fsync','os.replace'):
+            with self.subTest(target=target):
+                p=self.dir/'source.php';p.write_bytes(b'original');p.chmod(0o640)
+                with patch(target,side_effect=OSError('synthetic write failure')):
+                    with self.assertRaises(OSError):m.atomic_write(p,b'candidate')
+                self.assertEqual(p.read_bytes(),b'original')
+                self.assertEqual(p.stat().st_mode&0o777,0o640)
+                self.assertEqual(list(self.dir.glob('.nc02-*')),[])
+    def test_recent_setup_cleanup(self):
+        workflow=Path(__file__).resolve().parents[2]/'.github/workflows/native-zip-integration.yml'
+        lines=workflow.read_text().splitlines()
+        start=lines.index('          mu="$BRC_WP_PATH/wp-content/mu-plugins/gfbrc-recent-lab.php"')
+        end=next(i for i in range(start,len(lines)) if lines[i].startswith('          BRC_CHROME="$chrome" node tests/production-candidate/recent-browser.cjs'))
+        script='set -euo pipefail\n'+dedent('\n'.join(lines[start:end]))+'\n'
+        for second,existing in ((True,False),(False,False),(True,True)):
+            with self.subTest(second=second,existing=existing), tempfile.TemporaryDirectory(dir=self.dir) as d:
+                root=Path(d);wp=root/'wp';fixture=root/'tests/production-candidate';fixture.mkdir(parents=True)
+                (fixture/'recent-mu.php').write_text('synthetic first')
+                if second:(fixture/'recent-host-observer.php').write_text('synthetic second')
+                mu=wp/'wp-content/mu-plugins/gfbrc-recent-lab.php';observer=mu.with_name('gfbrc-host-observer.php')
+                if existing:
+                    mu.parent.mkdir(parents=True);observer.write_text('preexisting')
+                result=subprocess.run(['bash','-c',script],cwd=root,env={**os.environ,'BRC_WP_PATH':str(wp)},capture_output=True,text=True)
+                self.assertEqual(result.returncode==0,second and not existing)
+                self.assertFalse(mu.exists())
+                self.assertEqual(observer.read_text() if observer.exists() else None,'preexisting' if existing else None)
+    def test_case_results_semantics(self):
+        rows=oracle_case_rows()
+        self.assertEqual(len(stage.case_results(rows,stage.ORACLE_CASES,'id','check')),18)
+        for case,updates,remove in (
+            ('POSITIVE_ALL',{'expected':'REJECT','observed':'REJECT','exit':1},()),
+            ('NC01_missing_occurrence',{'expected':'PASS','observed':'PASS','exit':0},()),
+            ('POSITIVE_ALL',{},('exit','expected','observed')),
+            ('NC04_same_name_positive',{'observed':{'observed_members':1}},()),
+            ('NC04_same_name_loss',{'observed':'INVALID_ZIP'},()),
+            ('NC04_same_name_loss',{'observed':'OCCURRENCE_MISMATCH missing={} extra={}'},()),
+            ('NC04_same_name_positive',{},('observed',))):
+            with self.subTest(case=case,updates=updates,remove=remove):
+                rows=oracle_case_rows();row=next(r for r in rows if r['id']==case);row.update(updates)
+                for k in remove:row.pop(k)
+                with self.assertRaisesRegex(RuntimeError,'COMPONENT_(DIRECT_COMPARATOR|RESULT)_MISMATCH'):
+                    stage.case_results(rows,stage.ORACLE_CASES,'id','check')
     def test_mutation_source_guard(self):
         with self.assertRaisesRegex(m.ControlError,'BLOB_MISMATCH'): m.mutation(b'wrong',1,self.b,Path('/tmp/brc-lab/nc02/armed'),Path('/tmp/brc-lab/nc02/plans.jsonl'))
     def test_TC_P01_valid_producer_representation(self):
@@ -289,7 +349,7 @@ class EvidenceBoundaryControls(unittest.TestCase):
         (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\n')
         (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\n')
         (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
-        self.json(self.mainlab/'local-oracle-tests/local-results.json',[{'id':k,'check':'PASS'} for k in sorted(stage.ORACLE_CASES)])
+        self.json(self.mainlab/'local-oracle-tests/local-results.json',oracle_case_rows())
         self.json(self.mainlab/'binding-tests/a02-binding-results.json',[{'case':k,'result':'PASS'} for k in sorted(stage.BINDING_CASES)])
         (r/'recent-rejection-local-tests.txt').write_text('PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations\n'+'\n'.join(stage.HR_MARKERS+list(stage.NC08_MARKERS))+'\n')
         (r/'recent-producer-isolated-test.txt').write_text('PASS_ISOLATED_PHP_ORACLE_PRODUCER same_url_slots=2 form_identity=verified deleted=1 empty=1 serialization=verified\n')
