@@ -1,78 +1,128 @@
 <?php
-// PR53-004: real concurrent effective-option drift at the final Recent N manifest boundary.
-// No real data; a child WP-CLI process persists a changed option on the same disposable DB.
-if (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_EVENT_NAME') !== 'push' ||
-    getenv('GITHUB_WORKFLOW') !== 'Focused WordPress engineering laboratory' ||
-    get_bloginfo('name') !== 'Synthetic BRC Lab' || home_url() !== 'http://127.0.0.1:8080' ||
-    wp_using_ext_object_cache() || !class_exists('GFAPI') || BDFGF_VERSION !== '4.2.0') {
-    throw new RuntimeException('Disposable authentic experiment required');
-}
+// Four synthetic cases. The candidate, native host and accepted Oracle are unchanged.
+// Persist bounded stage/observations before assertions; no raw errors or private source.
 use GFBulkRename\Flat_Zip_Download as Flat;
-use GFBulkRename\Recent_Download as Recent;
-function lab_need($condition, $message) { if (!$condition || is_wp_error($condition)) throw new RuntimeException($message); return $condition; }
-function lab_change($key, $value) {
-    $cmd = [PHP_BINARY, getenv('BRC_WP_CLI'), '--path='.getenv('BRC_WP_PATH'), '--quiet', 'option', 'update', $key, wp_json_encode($value), '--format=json'];
-    $p = proc_open($cmd, [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']], $pipes);
-    lab_need(is_resource($p), 'option writer start');
-    fclose($pipes[0]); stream_get_contents($pipes[1]); fclose($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[2]);
-    lab_need(proc_close($p) === 0, 'option writer failed');
+use BDFGF\Actions\BulkDownload as Native;
+use BDFGF\Helpers\FormFields;
+$lab=getenv('BRC_LAB_DIR');
+if (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_EVENT_NAME')!=='push' ||
+    getenv('GITHUB_WORKFLOW')!=='Focused WordPress engineering laboratory' ||
+    $lab!=='/tmp/brc-lab' || get_bloginfo('name')!=='Synthetic BRC Lab' ||
+    home_url()!=='http://127.0.0.1:8080' || !class_exists('GFAPI') || BDFGF_VERSION!=='4.2.0') {
+    throw new RuntimeException('Disposable lab required');
 }
-function lab_observe($form, $id, $plan) {
-    try { Recent::assert_manifest($form, 50, [$id], $plan); return 'ACCEPTED'; }
-    catch (RuntimeException $e) {
-        if ($e->getMessage() !== 'Recent N changed, expired or was already used. Check again before downloading.') throw $e;
-        return 'REJECTED_STALE';
+$report=['scenario'=>'deletion-contract-qualification','scenario_source_sha256'=>hash_file('sha256',getcwd().'/tests/lab/scenario.php'),'cases'=>[]];
+function persist() {
+    global $report,$lab;
+    if(file_put_contents($lab.'/focused-result.json',wp_json_encode($report))===false) throw new RuntimeException('Cannot write evidence');
+}
+function check($condition) { if(!$condition || is_wp_error($condition)) throw new RuntimeException('Failed controlled assertion'); return $condition; }
+function read_meta($id) {
+    $flag=gform_get_meta($id,'bdfgf_files_deleted');
+    $raw=maybe_unserialize(gform_get_meta($id,'bdfgf_deleted_file_urls'));
+    return [$flag,$raw];
+}
+function representation($v) {
+    if($v===null)return 'NULL';
+    if($v===false)return 'BOOL_FALSE';
+    if($v===true)return 'BOOL_TRUE';
+    if($v===0)return 'INT_0';
+    if($v===1)return 'INT_1';
+    if($v==='0')return 'STRING_0';
+    if($v==='1')return 'STRING_1';
+    if($v==='')return 'EMPTY_STRING';
+    return 'OTHER';
+}
+function normalized($v) {return in_array($v,[false,null,''],true)?[]:$v;}
+$report['cases'][]=['case'=>'SETUP','stage'=>'BEGIN'];persist();
+try {
+    $host=WP_PLUGIN_DIR.'/bulk-download-for-gravity-forms/lib/';
+    foreach(['Actions/BulkDownload.php'=>'77df109a1ad6d74c019f37bd419d178cae64d9e5','Actions/BulkDelete.php'=>'127993f7ed856d668e7b8ea973b524b49acf98d4','Helpers/FormFields.php'=>'5877993a4f3b92755fedb1577a8e80f70d1564a0'] as $file=>$blob) {
+        $data=file_get_contents($host.$file);check(is_string($data)&&sha1('blob '.strlen($data)."\0".$data)===$blob);
+    }
+    $report['cases'][0]['stage']='HOST_BLOBS_VERIFIED';persist();
+    require_once getcwd().'/tests/production-candidate/recent-evidence.php';
+    // Pin actual GF metadata function locations and hashes without disclosing licensed source.
+    foreach(['gform_get_meta','gform_update_meta'] as $fn) {
+        $r=new ReflectionFunction($fn);$f=$r->getFileName();
+        check(is_string($f)&&str_starts_with($f,WP_PLUGIN_DIR.'/gravityforms/'));
+        $report['cases'][0][$fn.'_line']=$r->getStartLine();
+        $report['cases'][0][$fn.'_hash']=strtoupper(hash_file('sha256',$f));
+    }
+    $report['cases'][0]['stage']='READY';persist();
+} catch(Throwable $e) { $report['cases'][0]['failure']='SETUP_FAILURE';persist();throw new RuntimeException('Setup witness retained'); }
+$ok=true;
+foreach([['A',0,false,2,2],['B',1,true,1,1],['C',0,true,1,-1],['D',1,false,2,-1]] as [$case,$flag,$listed,$nativeWant,$productWant]) {
+    $row=['case'=>$case,'stage'=>'FORM'];$idx=count($report['cases']);$report['cases'][]=$row;persist();
+    $temp=null;$before=null;$paths=[];$id=null;
+    try {
+        $form=(int)check(GFAPI::add_form(['title'=>'Deletion qualification '.$case,'fields'=>[['id'=>1,'type'=>'fileupload','label'=>'Subject'],['id'=>2,'type'=>'fileupload','label'=>'Anchor','multipleFiles'=>true]],'button'=>['type'=>'text','text'=>'Submit']]));
+        $row['stage']='SOURCE';$report['cases'][$idx]=$row;persist();
+        $upload=wp_upload_dir();$dir=$upload['basedir'].'/gfbrc-deletion-qualification';$urlRoot=$upload['baseurl'].'/gfbrc-deletion-qualification';
+        check(wp_mkdir_p($dir));
+        $urls=[];$digests=[];$expected=[];
+        foreach(['subject','anchor'] as $name) {
+            $base='case-'.strtolower($case).'-'.$name.'.txt';$path=$dir.'/'.$base;$bytes='Synthetic '.$case.' '.$name."\n";
+            check(!file_exists($path)&&file_put_contents($path,$bytes)===strlen($bytes));
+            $paths[$name]=$path;$urls[$name]=$urlRoot.'/'.$base;$digests[$name]=hash('sha256',$bytes);$expected[$base]=$bytes;
+            check(FormFields::get_upload_path_from_url($urls[$name])===realpath($path));
+        }
+        $row['stage']='ENTRY';$report['cases'][$idx]=$row;persist();
+        $id=(int)check(GFAPI::add_entry(['form_id'=>$form,'1'=>$urls['subject'],'2'=>wp_json_encode([$urls['anchor']])]));
+        $row['entry_id']=$id;$row['form_id']=$form;
+        $row['stage']='METADATA';$report['cases'][$idx]=$row;persist();
+        gform_update_meta($id,'bdfgf_files_deleted',$flag,$form);
+        gform_update_meta($id,'bdfgf_deleted_file_urls',$listed?[$urls['subject']]:[],$form);
+        $meta=read_meta($id);$entry=GFAPI::get_entry($id);$before=[$entry,$meta,$digests];
+        $row['flag_repr']=representation($meta[0]);$row['list_count']=is_array(normalized($meta[1]))?count(normalized($meta[1])):999;
+        $row['list_exact']=normalized($meta[1])===($listed?[$urls['subject']]:[]);
+        $row['entry_fields_exact']=is_array($entry)&&(int)$entry['id']===$id&&(int)$entry['form_id']===$form&&$entry['1']===$urls['subject']&&json_decode($entry['2'],true)===[$urls['anchor']];
+        $row['metadata_exact']=(bool)$meta[0]===(bool)$flag&&$row['list_exact'];
+        $row['stage']='NATIVE';$report['cases'][$idx]=$row;persist();
+        check($row['entry_fields_exact']&&$row['metadata_exact']);
+        $native=(new Native())->get_uploaded_files([1,2],[$id],GFAPI::get_form($form));
+        // Native omits an entry key when no files remain; count the admitted paths, not the key.
+        $actual=$native[$id]??[];sort($actual);$wanted=$listed?[$paths['anchor']]:array_values($paths);sort($wanted);
+        $row['native_count']=count($actual);$row['native_exact']=$actual===$wanted;
+        $row['stage']='ORACLE';$report['cases'][$idx]=$row;persist();
+        $rows=gfbrc_recent_oracle_entries($form,false,$dir,$urlRoot);
+        check(count($rows)===1&&$rows[0]['id']===$id);
+        $occ=$rows[0]['occurrences'];$row['oracle_count']=count($occ);
+        $actualUrls=array_column($occ,'url');sort($actualUrls);$wantedUrls=$listed?[$urls['anchor']]:array_values($urls);sort($wantedUrls);
+        $row['oracle_exact']=$actualUrls===$wantedUrls;
+        $row['stage']='PRODUCT';$report['cases'][$idx]=$row;persist();
+        try {
+            $plan=Flat::plan($form,[$id]);$row['product']='ACCEPTED';$row['product_count']=count($plan);
+            $row['stage']='ZIP';$report['cases'][$idx]=$row;persist();
+            $temp=Flat::write_verified_zip($plan);
+            $z=new ZipArchive();check($z->open($temp)===true);
+            try {
+                $got=[];for($i=0;$i<$z->numFiles;$i++)$got[$z->getNameIndex($i)]=$z->getFromIndex($i);
+                $row['zip_count']=$z->numFiles;
+                if($listed)unset($expected['case-'.strtolower($case).'-subject.txt']);
+                ksort($got);ksort($expected);
+                $row['zip_exact']=$got===$expected&&$z->numFiles===count($expected);
+            }finally{$z->close();}
+            // Actual independent archive comparator uses original Oracle output, not product plan.
+            check(copy($temp,$lab.'/deletion-'.$case.'.zip'));
+            check(file_put_contents($lab.'/deletion-'.$case.'.json',wp_json_encode(['main'=>$rows]))!==false);
+        } catch(RuntimeException $e) {
+            $row['product']=$e->getMessage()==='Inconsistent deleted-file flag and URL list'?'REJECTED_CONTRADICTION':'OTHER_FAILURE';
+            $row['product_count']=0;
+        }
+        $row['stage']='OBSERVED';
+        $row['source_unchanged']=hash_file('sha256',$paths['subject'])===$digests['subject']&&hash_file('sha256',$paths['anchor'])===$digests['anchor'];
+        $row['entry_unchanged']=GFAPI::get_entry($id)===$entry;
+        $row['metadata_unchanged']=read_meta($id)===$meta;
+        $row['contract_match']=$row['native_exact']&&$row['native_count']===$nativeWant&&$row['oracle_exact']&&$row['oracle_count']===$nativeWant&&
+            ($productWant<0?$row['product']==='REJECTED_CONTRADICTION':$row['product']==='ACCEPTED'&&$row['product_count']===$productWant&&$row['zip_exact'])&&
+            $row['source_unchanged']&&$row['entry_unchanged']&&$row['metadata_unchanged'];
+        if(!$row['contract_match'])$ok=false;
+    }catch(Throwable $e){$row['failure']='STAGE_FAILURE';$ok=false;}
+    finally{
+        if($temp!==null&&is_file($temp))unlink($temp);
+        $row['temp_clean']=$temp===null||!file_exists($temp);
+        $report['cases'][$idx]=$row;persist();
     }
 }
-function lab_zip($plan, $name, $bytes) {
-    $file=Flat::write_verified_zip($plan);
-    try {
-        $z=new ZipArchive(); lab_need($z->open($file) === true, 'zip open');
-        try { lab_need($z->numFiles===1 && $z->getNameIndex(0)===$name && $z->getFromIndex(0)===$bytes,'independent ZIP mismatch'); }
-        finally { $z->close(); }
-    } finally { unlink($file); }
-}
-$root=getenv('BRC_LAB_DIR');
-$legacy='gf_bulk_rename_options'; $rules='gf_bulk_rename_per_form_rules';
-$form=lab_need(GFAPI::add_form(['title'=>'Focused naming freshness','fields'=>[['id'=>1,'type'=>'fileupload','label'=>'File'],['id'=>5,'type'=>'text','label'=>'Counter'],['id'=>6,'type'=>'text','label'=>'Alternate']],'button'=>['type'=>'text','text'=>'Submit']]),'form');
-$form=(int)$form;
-$bytes="Focused synthetic source\n";
-$upload=wp_upload_bits('focused-source.txt',null,$bytes);
-lab_need(empty($upload['error']),'upload');
-$id=(int)lab_need(GFAPI::add_entry(['form_id'=>$form,'1'=>$upload['url'],'5'=>'125','6'=>'789']),'entry');
-$entry=GFAPI::get_entry($id); $source_hash=hash_file('sha256',$upload['file']);
-$old=['form_id'=>0,'counter_field_id'=>5]; $new=['form_id'=>0,'counter_field_id'=>6];
-update_option($legacy,$old); update_option($rules,[]);
-$plan=Flat::plan($form,[$id]);
-lab_need(count($plan)===1 && $plan[0]['name']==='d125.txt','baseline plan');
-lab_zip($plan,'d125.txt',$bytes);
-$unchanged=lab_observe($form,$id,$plan);
-lab_need($unchanged==='ACCEPTED','healthy unchanged rejected');
-lab_change('gfbrc_focused_unrelated',['value'=>1]);
-$unrelated=lab_observe($form,$id,$plan);
-lab_need($unrelated==='ACCEPTED','unrelated change rejected');
-lab_change($legacy,$new);
-// Independent database read proves committed new setting; not used as the product oracle.
-global $wpdb;
-$actual=maybe_unserialize($wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",$legacy)));
-lab_need($actual===$new,'writer state mismatch');
-$cached=get_option($legacy);
-$drift=lab_observe($form,$id,$plan);
-wp_cache_delete('alloptions','options'); wp_cache_delete('notoptions','options'); wp_cache_delete($legacy,'options');
-$fresh=get_option($legacy);
-lab_need($fresh===$new,'fresh effective option mismatch');
-$fresh_plan=Flat::plan($form,[$id]);
-lab_need(count($fresh_plan)===1 && $fresh_plan[0]['name']==='d789.txt','independent changed name mismatch');
-lab_zip($fresh_plan,'d789.txt',$bytes);
-$healthy=lab_observe($form,$id,$fresh_plan);
-lab_need($healthy==='ACCEPTED','fresh healthy rejected');
-lab_need(GFAPI::get_entry($id)===$entry && hash_file('sha256',$upload['file'])===$source_hash,'original source/entry changed');
-$report=['scenario'=>'pr53-004-effective-option-drift','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>[
-    ['case'=>'UNCHANGED','observed'=>$unchanged,'zip_members'=>1,'bytes_match'=>true],
-    ['case'=>'UNRELATED_CHANGE','observed'=>$unrelated],
-    ['case'=>'COMMITTED_EFFECTIVE_CHANGE','observed'=>$drift,'old_cache_observed'=>$cached===$old,'new_option_persisted'=>true,'expected'=>'REJECTED_STALE'],
-    ['case'=>'FRESH_HEALTHY','observed'=>$healthy,'zip_members'=>1,'bytes_match'=>true,'entry_unchanged'=>true,'source_unchanged'=>true]
-]];
-lab_need(file_put_contents($root.'/focused-result.json',wp_json_encode($report))!==false,'report write');
-// Diagnostic success means the experiment ran, not that the product is healthy.
-lab_need(in_array($drift,['ACCEPTED','REJECTED_STALE'],true),'unclassified drift');
+if(!$ok)throw new RuntimeException('Case witnesses retained; qualification incomplete');
