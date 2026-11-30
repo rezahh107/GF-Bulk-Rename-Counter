@@ -24,7 +24,11 @@ except (OSError,ValueError,TypeError,KeyError):pass
 raw=(lab/'private-step-logs/deletion-private.log').read_text(errors='replace') if (lab/'private-step-logs/deletion-private.log').is_file() else ''
 categories=[('PARSE_ERROR',r'Parse error|syntax error'),('FUNCTION_REDECLARED',r'Cannot redeclare'),('MISSING_FILE',r'Failed opening required|No such file or directory|failed to open stream'),('TYPE_ERROR',r'TypeError|must be of type'),('UNDEFINED_FUNCTION',r'undefined function'),('UNDEFINED_CLASS',r'Class .* not found'),('CONTROLLED_ASSERTION',r'Failed controlled assertion|Setup witness retained|Case witnesses retained'),('PHP_FATAL_OTHER',r'Fatal error|Uncaught')]
 kind=next((k for k,pat in categories if re.search(pat,raw,re.I)),'NO_CLASSIFIED_ERROR')
-r['cases'].append({'case':'EXECUTION_FAILURE','stage':os.environ['BRC_FAILURE_PHASE'],'error_class':kind,'exit_code':int(os.environ['BRC_FAILURE_RC'])})
+failure={'case':'EXECUTION_FAILURE','stage':os.environ['BRC_FAILURE_PHASE'],'error_class':kind,'exit_code':int(os.environ['BRC_FAILURE_RC'])}
+if kind=='PARSE_ERROR':
+    match=re.search(r'(?i)(?:on line|:\s*line)\s+(\d{1,6})',raw)
+    if match: failure['parse_line']=int(match.group(1))
+r['cases'].append(failure)
 while len(json.dumps(r))>3900 and len(r['cases'])>1:
     r['cases'].pop(0)
 p.write_text(json.dumps(r))
@@ -33,7 +37,8 @@ PY
 }
 trap retain_failure ERR
 php -l tests/lab/scenario.php >"$diagnostic" 2>&1
-phase=WPCLI_SCENARIO
-php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file "$BRC_REPO_ROOT/tests/lab/scenario.php" >>"$diagnostic" 2>&1
+phase=WPCLI_REQUIRE
+export BRC_SCENARIO_FILE="$BRC_REPO_ROOT/tests/lab/scenario.php"
+php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval 'require getenv("BRC_SCENARIO_FILE");' >>"$diagnostic" 2>&1
 phase=PYTHON_COMPARATOR
 python3 tests/lab/deletion-compare.py >>"$diagnostic" 2>&1
