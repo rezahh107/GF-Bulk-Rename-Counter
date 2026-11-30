@@ -12,17 +12,32 @@ const ROUTE = '/wp-admin/admin-post.php';
 const REPO = 'rezahh107/GF-Bulk-Rename-Counter';
 const HOST_BLOB = 'f880c41ac26a0cb35f28c9a1362eb5109886cf5a';
 const PRODUCT_BLOB = 'd9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd';
-function identity() {
-  const git = (...a) => execFileSync('git', a, {encoding:'utf8'}).trim();
-  const head=git('rev-parse','HEAD'), tree=git('rev-parse','HEAD^{tree}');
+// Bind the evidence to the actual authorized formal event, not historical PR 56.
+function eventIdentity(env,event,head) {
+  const kind=env.GITHUB_EVENT_NAME;
+  assert.ok(env.GITHUB_ACTIONS==='true' && env.GITHUB_REPOSITORY===REPO &&
+    env.GITHUB_WORKFLOW==='Native WordPress ZIP qualification' && env.GITHUB_JOB==='authentic-zip' &&
+    env.BRC_CANDIDATE_HEAD===head && /^[a-f0-9]{40}$/.test(head), 'FORMAL_EVENT_CONTEXT_INVALID');
+  if(kind==='pull_request') {
+    assert.ok(Number.isSafeInteger(event.number) && event.number>0 &&
+      event.pull_request?.head?.sha===head && event.pull_request?.head?.repo?.full_name===REPO &&
+      event.pull_request?.base?.repo?.full_name===REPO && event.pull_request?.base?.ref==='main', 'FORMAL_PR_CONTEXT_INVALID');
+    return {event:kind,pr:event.number};
+  }
+  assert.ok(kind==='workflow_dispatch' && env.GITHUB_SHA===head &&
+    /^refs\/heads\/.+/.test(env.GITHUB_REF||'') && event.repository?.full_name===REPO, 'FORMAL_DISPATCH_CONTEXT_INVALID');
+  return {event:kind,pr:null};
+}
+function identity(expectedLab='/tmp/brc-lab') {
+  const git=(...a)=>execFileSync('git',a,{encoding:'utf8'}).trim();
+  const head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}');
   const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
-  assert.ok(process.env.GITHUB_ACTIONS==='true' && process.env.GITHUB_REPOSITORY===REPO &&
-    process.env.GITHUB_EVENT_NAME==='pull_request' && event.number===56 && event.pull_request.head.sha===head &&
-    process.env.BRC_CANDIDATE_HEAD===head && /^[a-f0-9]{40}$/.test(tree) &&
+  const eventBinding=eventIdentity(process.env,event,head);
+  assert.ok(/^[a-f0-9]{40}$/.test(tree) &&
     /^[1-9][0-9]*$/.test(process.env.GITHUB_RUN_ID) && /^[1-9][0-9]*$/.test(process.env.GITHUB_RUN_ATTEMPT) &&
-    process.env.BRC_LAB_DIR==='/tmp/brc-lab' && process.env.BRC_WP_PATH==='/tmp/brc-wordpress' &&
-    process.env.BRC_BASE_URL==='http://127.0.0.1:8080', 'HOST_OBSERVATION_CONTEXT_INVALID');
-  return {repo:REPO,pr:56,head,tree,run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
+    ['/tmp/brc-lab','/tmp/brc-lab/nc02'].includes(expectedLab) && process.env.BRC_LAB_DIR===expectedLab &&
+    process.env.BRC_WP_PATH==='/tmp/brc-wordpress' && process.env.BRC_BASE_URL==='http://127.0.0.1:8080', 'HOST_OBSERVATION_CONTEXT_INVALID');
+  return {repo:REPO,...eventBinding,head,tree,run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
 }
 function expectedStyle() {
   const source=fs.readFileSync(path.join(process.env.BRC_WP_PATH,'wp-includes/functions.php'));
@@ -100,5 +115,5 @@ async function main() {
     await ctx.close();
   } finally {await browser.close();}
 }
-module.exports={identity,observe,responseFacts,sha,write,CASE,ACTION,ROUTE,REPO,HOST_BLOB,PRODUCT_BLOB};
+module.exports={identity,eventIdentity,expectedStyle,observe,responseFacts,sha,write,CASE,ACTION,ROUTE,REPO,HOST_BLOB,PRODUCT_BLOB};
 if(require.main===module) main().catch(()=>{console.error('HOST_CONFIRMATION_FAILURE (bounded evidence only)');process.exitCode=1;});

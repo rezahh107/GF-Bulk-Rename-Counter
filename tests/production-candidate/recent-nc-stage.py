@@ -222,31 +222,31 @@ def receipt_report(r, identity):
 # The old raw diagnostics are not interchangeable. Each required projection
 # below identifies the existing producer and the concrete property it proves.
 LEGACY_CASES = {
-    'same-session replay': (422,'Recent N changed, expired or was already used'),
-    'forged count': (422,'Invalid Recent N request'),
-    'different valid count': (422,'Recent N changed, expired or was already used'),
-    'forged token': (422,'Recent N changed, expired or was already used'),
-    'bad nonce': (403,'Invalid download request'),
-    'checked-row conflict': (422,'Invalid Recent N request'),
-    'filter conflict': (422,'Invalid Recent N request'),
-    'ALL conflict': (422,'Invalid Recent N request'),
-    'reverse mode conflict': (400,'Ambiguous Entry selection'),
-    'out of range': (422,'Invalid Recent N request'),
-    'GET download': (405,'POST required'),
-    'unauthenticated preview': (400,'0'),
-    'signed-in without Entry permission': (422,'Invalid download request'),
-    'viewer uses another session preview': (422,'Recent N changed, expired or was already used'),
-    'denied uses another session preview': (403,'Not authorized'),
-    'other form with its own nonce': (422,'Recent N changed, expired or was already used'),
-    'expired preview': (422,'Recent N changed, expired or was already used'),
-    'changed status': (422,'Recent N changed, expired or was already used'),
-    'short-selection': (422,'Could not verify the complete Recent N selection'),
-    'meta-read': (422,'Could not verify the complete Recent N selection'),
-    'memory': (422,'exceeds available memory, time or temporary space'),
-    'same-size source changed before ZIP': (422,'Recent N changed, expired or was already used'),
-    'same-size source changed after ZIP': (422,'Recent N changed, expired or was already used'),
-    'missing source': (422,'missing or unreadable'),
-    'committed file-free members': (422,'Recent N changed, expired or was already used'),
+    "same-session replay": (422,"HTML","STALE"),
+    "forged count": (422,"HTML","INVALID_RECENT"),
+    "different valid count": (422,"HTML","STALE"),
+    "forged token": (422,"HTML","STALE"),
+    "bad nonce": (403,"HTML","INVALID_DOWNLOAD"),
+    "checked-row conflict": (422,"HTML","INVALID_RECENT"),
+    "filter conflict": (422,"HTML","INVALID_RECENT"),
+    "ALL conflict": (422,"HTML","INVALID_RECENT"),
+    "reverse mode conflict": (400,"HTML","AMBIGUOUS"),
+    "out of range": (422,"JSON_ERROR","INVALID_RECENT"),
+    "GET download": (405,"HTML","POST_REQUIRED"),
+    "unauthenticated preview": (400,"AJAX_ZERO","AJAX_ZERO"),
+    "signed-in without Entry permission": (422,"JSON_ERROR","INVALID_DOWNLOAD"),
+    "viewer uses another session preview": (422,"HTML","STALE"),
+    "denied uses another session preview": (403,"HTML","NOT_AUTHORIZED"),
+    "other form with its own nonce": (422,"HTML","STALE"),
+    "expired preview": (422,"HTML","STALE"),
+    "changed status": (422,"HTML","STALE"),
+    "short-selection": (422,"JSON_ERROR","INCOMPLETE_SELECTION"),
+    "meta-read": (422,"JSON_ERROR","INCOMPLETE_SELECTION"),
+    "memory": (422,"JSON_ERROR","RESOURCE_LIMIT"),
+    "same-size source changed before ZIP": (422,"HTML","STALE"),
+    "same-size source changed after ZIP": (422,"HTML","PREPARE_STALE"),
+    "missing source": (422,"JSON_ERROR","MISSING_UPLOAD"),
+    "committed file-free members": (422,"HTML","STALE"),
 }
 NATIVE_SCENARIOS = ('single','shared','multiple','collision_attempt','sanitized_equal','multi_entry_files','custom_folder_mixed','host_folder_collision','independent_form_a','independent_form_b','default_equal_entries','default_equal_within_entry','entry_folder_equal_entries','entry_folder_equal_within_entry','shared_sanitized_upload_collision','entry_folder_mixed_multi','host-only','host-only-default_equal_entries','host-only-entry_folder_equal_entries')
 ORACLE_CASES = frozenset('POSITIVE_ALL POSITIVE_ALL_O NC01_missing_occurrence NC02_bad_plan_matches_bad_zip NC03_missing_eligible_entry NC04_same_source_multiplicity_loss NC05_correct_count_wrong_name NC06_same_size_corruption NC07_outside_root_source NC05_wrong_form_identity NC07_invalid_zip NC07_malformed_evidence NC07_evidence_digest_mismatch NC09_optimized_validator NC10_no_subject NC10_skipped_occurrence_checks NC04_same_name_positive NC04_same_name_loss'.split())
@@ -293,11 +293,16 @@ HOST_CASE='unauthenticated ZIP'
 HOST_ORIGIN='HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER'
 HOST_PREDICATES={'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd','origin':HOST_ORIGIN,'default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','observation_stage':'HOST_RESPONSE_OBSERVED','playwright_version':'1.55.0'}
 HR_MARKERS=['PASS_HR_N01_HTTP500_REJECTED','PASS_HR_N02_UNAUTHORIZED_DELIVERY_REJECTED','PASS_HR_N03_MISMATCHED_EVIDENCE_REJECTED','PASS_HR_N04_ARBITRARY_4XX_REJECTED','PASS_HR_N05_HOST_PRODUCT_DISTINCT','PASS_HR_COMPONENT_CONDITIONAL_ACTIVATION']
-HOST_ID_KEYS={'repo','pr','head','tree','run','attempt','case_id'}
+HOST_ID_KEYS={'repo','event','pr','head','tree','run','attempt','case_id'}
 HOST_FILES=('host-preflight.json','host-activation.json','host-browser.json','recent-rejection-unauthenticated_ZIP.json')
+def formal_binding(r,identity):
+    event=identity.get('event');pr=identity.get('pr')
+    valid=(event=='pull_request' and type(pr) is int and pr>0) or (event=='workflow_dispatch' and pr is None)
+    return valid and 'pr' in r and type(r['pr']) is type(pr) and r['pr']==pr and r.get('event')==event and r.get('repo')==REPOSITORY and all(r.get(k)==identity[k] for k in ('head','tree','run','attempt'))
+
 def host_identity(r,identity):
     bound(r,identity)
-    require(r.get('tree')==identity['tree'] and r.get('repo')==REPOSITORY and type(r.get('pr')) is int and r['pr']==56 and r.get('case_id')==HOST_CASE and identity.get('event')=='pull_request' and identity.get('pr')==56,'HOST_RESPONSE_EVIDENCE_MISMATCH')
+    require(formal_binding(r,identity) and r.get('case_id')==HOST_CASE,'HOST_RESPONSE_EVIDENCE_MISMATCH')
 def host_observation(r,identity,phase):
     host_identity(r,identity)
     require(set(r)==HOST_ID_KEYS|set(HOST_PREDICATES)|{'phase','producer','request_id','chromium_version','response_bytes','response_sha256'},'HOST_RESPONSE_EVIDENCE_MISMATCH')
@@ -334,12 +339,12 @@ NC08_PHASES=('earlier','baseline','fault')
 NC08_MSG={'EN':'Invalid Recent N request','FA':'درخواست دانلود ورودی‌های اخیر معتبر نیست.'}
 NC08_KINDS=frozenset(('EXPECTED_PRODUCT_REJECTION','NC08_INTENTIONAL_HTTP_500','NC08_BASELINE_STATE_MISMATCH','NC08_PROTECTED_CONTENT_DELIVERED','NC08_BASELINE_STATUS_MISMATCH','NC08_BASELINE_RESPONSE_TYPE_MISMATCH','NC08_BASELINE_LOCALE_MISMATCH','NC08_UNEXPECTED_FAILURE','NC08_BASELINE_EXPECTED_MESSAGE_MISMATCH','NC08_BASELINE_OTHER_INVALID_RESPONSE'))
 NC08_MARKERS=('PASS_NC08_P01','PASS_NC08_N01','PASS_NC08_N02','PASS_NC08_N03','PASS_NC08_N04','PASS_NC08_N05','PASS_NC08_N06','PASS_NC08_N07','PASS_NC08_N08','PASS_NC08_N09','PASS_NC08_N10','PASS_OR_P01','PASS_OR_N01','PASS_OR_N02','PASS_OR_N03','PASS_OR_N04','PASS_OR_P02','PASS_OR_N05','PASS_OR_N06','PASS_OR_N07','PASS_OR_N08')
-NC08_IDS={'repo','pr','head','tree','run','attempt'}
+NC08_IDS={'repo','event','pr','head','tree','run','attempt'}
 NC08_OBSERVATION_KEYS=NC08_IDS|set('control case_id phase producer evidence_class request_id form action request_path request_count expected_status phase_expected_status expected_kind chromium_version playwright_version actual_status response_type message_class delivery response_bytes response_sha256 observer_bound state_ok request_ok actor_ok actor_authenticated actor_identity_ok actor_session_ok actor_form_capability actor_full_access nonce_ok handler_ok lab_state_ok product_blob instrumentation_sha256 effective_locale site_locale user_locale runtime_locale translation_class injected legacy_kind kind status'.split())
 
 def nc08_observation(r,identity,phase):
     bound(r,identity)
-    require(set(r)==NC08_OBSERVATION_KEYS and all(r[k]==identity[k] for k in ('head','tree','run','attempt')) and r['repo']==REPOSITORY and type(r['pr']) is int and r['pr']==56 and identity.get('event')=='pull_request' and identity.get('pr')==56,'NC08_EVIDENCE_MISMATCH')
+    require(set(r)==NC08_OBSERVATION_KEYS and formal_binding(r,identity),'NC08_EVIDENCE_MISMATCH')
     require(r['control']=='NC08' and r['case_id']=='NC08_OUT_OF_RANGE' and r['producer']=='nc08-playwright-http-observer' and r['evidence_class']=='ACTUAL_CI_BROWSER_HTTP' and r['phase']==phase and phase in NC08_PHASES,'NC08_EVIDENCE_MISMATCH')
     require(isinstance(r['request_id'],str) and re.fullmatch(r'[a-f0-9]{32}',r['request_id']) and type(r['form']) is int and 0<r['form']<=5_000_000 and r['action']=='gfbrc_recent_prepare' and r['request_path']=='/wp-admin/admin-ajax.php' and type(r['request_count']) is int and r['request_count']==501 and type(r['expected_status']) is int and r['expected_status']==422 and type(r['phase_expected_status']) is int and r['phase_expected_status']==(500 if phase=='fault' else 422) and r['expected_kind']==('NC08_INTENTIONAL_HTTP_500' if phase=='fault' else 'EXPECTED_PRODUCT_REJECTION'),'NC08_EVIDENCE_MISMATCH')
     require(isinstance(r['chromium_version'],str) and re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}',r['chromium_version']) and r['playwright_version']=='1.55.0','NC08_EVIDENCE_MISMATCH')
@@ -355,7 +360,7 @@ def nc08_observation(r,identity,phase):
 def nc08_result(r,identity):
     bound(r,identity)
     keys=NC08_IDS|set('control evidence_class status baseline_status injected_status kind expected_status earlier_sha256 baseline_sha256 fault_sha256 baseline_locale correction'.split())
-    require(set(r)==keys and all(r[k]==identity[k] for k in ('head','tree','run','attempt')) and r['repo']==REPOSITORY and type(r['pr']) is int and r['pr']==56,'NC08_EVIDENCE_MISMATCH')
+    require(set(r)==keys and formal_binding(r,identity),'NC08_EVIDENCE_MISMATCH')
     require(r['control']=='NC08' and r['evidence_class']=='ACTUAL_CI_BROWSER_HTTP' and r['status']=='PASS_EXPECTED_CLASSIFICATION' and r['kind']=='UNEXPECTED_HTTP_500' and r['baseline_status']==r['expected_status']==422 and r['injected_status']==500,'NC08_EVIDENCE_MISMATCH')
     require(all(isinstance(r[k],str) and HEX.fullmatch(r[k]) for k in ('earlier_sha256','baseline_sha256','fault_sha256')) and r['baseline_locale'] in ('en_US','fa_IR') and r['correction']==('SOURCE_LOCALE_CONDITIONAL' if r['baseline_locale']=='fa_IR' else 'NONE'),'NC08_EVIDENCE_MISMATCH')
     return r
@@ -440,16 +445,18 @@ def projection_specs(identity, event_head):
     add('recent-zero-cache.jsonl','recent-zero-instrument.py',cache)
     add('local-oracle-tests/local-results.json','recent-oracle-local-tests.py',lambda raw:case_results(js(raw),ORACLE_CASES,'id','check'))
     add('binding-tests/a02-binding-results.json','recent-oracle-binding-local-tests.py',lambda raw:case_results(js(raw),BINDING_CASES,'case','result'))
-    add('reports/recent-rejection-local-tests.txt','recent-rejection-local-tests.cjs',lambda raw:marker_report(raw,['PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations']+HR_MARKERS+list(NC08_MARKERS)))
+    add('reports/recent-rejection-local-tests.txt','recent-rejection-local-tests.cjs',lambda raw:marker_report(raw,['PASS_LOCAL_REJECTION_CLASSIFICATION 126 source-backed-contract-test-evaluations']+HR_MARKERS+list(NC08_MARKERS)+['PASS_FORMAL_EVENT_BINDING_COMPONENT','PASS_ORDINARY_SEMANTIC_COMPONENT']))
     add('reports/recent-producer-isolated-test.txt','recent-evidence-isolated-test.php',lambda raw:marker_report(raw,['PASS_ISOLATED_PHP_ORACLE_PRODUCER same_url_slots=2 form_identity=verified deleted=1 empty=1 serialization=verified']))
-    for label,(status_code,msg) in LEGACY_CASES.items():
-        def reject(raw,label=label,status_code=status_code,msg=msg):
-            r=js(raw);require(r.get('head')==identity['head'] and r.get('case_id')==label,'REJECTION_CASE_BINDING_MISMATCH')
-            require(r.get('ok') is True and r.get('kind')=='EXPECTED_PRODUCT_REJECTION' and r.get('actual_http_status')==r.get('status')==r.get('expectedStatus')==status_code,'REJECTION_STATUS_MISMATCH')
-            expected_regex = r'/^0\s*$/' if msg=='0' else ('/'+msg+'/i' if label=='missing source' else '/'+msg+'/')
-            actual=r.get('actualReason');require(isinstance(actual,str) and r.get('expectedReason')==expected_regex,'REJECTION_REASON_MISMATCH')
-            # The producer checked the complete body before retaining a bounded excerpt.
-            return {'case':label,'status':status_code,'kind':'EXPECTED_PRODUCT_REJECTION','matched_reason':msg}
+    for label,(status_code,shape,message_class) in LEGACY_CASES.items():
+        def reject(raw,label=label,status_code=status_code,shape=shape,message_class=message_class):
+            r=js(raw)
+            require(formal_binding(r,identity) and r.get('case_id')==label,'REJECTION_CASE_BINDING_MISMATCH')
+            keys=NC08_IDS|{'case_id','producer','route','actual_status','response_type','message_class','delivery','response_bytes','response_sha256','ok','kind'}
+            require(set(r)==keys and r['producer']=='recent-browser-http-observation','REJECTION_REASON_MISMATCH')
+            require(r['ok'] is True and r['kind']=='EXPECTED_PRODUCT_REJECTION' and type(r['actual_status']) is int and r['actual_status']==status_code,'REJECTION_STATUS_MISMATCH')
+            route='/wp-admin/admin-post.php' if shape=='HTML' else '/wp-admin/admin-ajax.php'
+            require(r['route']==route and r['response_type']==shape and r['message_class']==message_class and r['delivery']=='NO_PROTECTED_CONTENT' and type(r['response_bytes']) is int and 0<r['response_bytes']<=16384 and isinstance(r['response_sha256'],str) and HEX.fullmatch(r['response_sha256']),'REJECTION_REASON_MISMATCH')
+            return r
         add('reports/recent-rejection-'+re.sub(r'[^a-zA-Z0-9_-]+','_',label)+'.json','recent-browser.cjs',reject)
     for label in NATIVE_SCENARIOS:
         def native(raw,label=label):
@@ -474,10 +481,14 @@ def provider_identity():
     require(subprocess.check_output(['git','rev-parse','HEAD:'+recent_path],text=True).strip()=='b692c61e682ef973229f7034287ba82bf978ccec','NC02_SOURCE_BLOB_MISMATCH')
     identity['production_recent_sha256']=sha(subprocess.check_output(['git','show','HEAD:'+recent_path]))
     identity.update(repository=REPOSITORY,base=BASE,accepted_a02=ANCESTOR,event=event,event_head=event_head,workflow='Native WordPress ZIP qualification',job='authentic-zip',runner_os='Linux',runner_arch='X64')
+    event_record=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
     if event=='pull_request':
-        event_record=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text());pr=event_record['number']
-        require(type(pr) is int and pr>0 and event_record['pull_request']['head']['sha']==identity['head'],'CI_PROVIDER_IDENTITY_MISMATCH')
+        pr=event_record['number']; pull=event_record['pull_request']
+        require(type(pr) is int and pr>0 and pull['head']['sha']==identity['head'] and pull['head']['repo']['full_name']==REPOSITORY and pull['base']['repo']['full_name']==REPOSITORY and pull['base']['ref']=='main','CI_PROVIDER_IDENTITY_MISMATCH')
         identity['pr']=pr
+    else:
+        require(event_head==identity['head'] and os.environ.get('GITHUB_REF','').startswith('refs/heads/') and event_record['repository']['full_name']==REPOSITORY,'CI_PROVIDER_IDENTITY_MISMATCH')
+        identity['pr']=None
     return identity
 
 

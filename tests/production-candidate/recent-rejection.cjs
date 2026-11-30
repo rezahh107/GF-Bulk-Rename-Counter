@@ -2,64 +2,189 @@
 'use strict';
 const assert = require('node:assert/strict');
 
-// Statuses/messages derive from class-recent_download.php's AJAX error (422),
-// class-flat_zip_download.php's fail(status), and the WP AJAX no-priv route.
-// Browser integration, including the WP 400/0 route, remains to be verified.
-const contracts = Object.freeze({
-  'same-session replay': [422, /Recent N changed, expired or was already used/],
-  'forged count': [422, /Invalid Recent N request/],
-  'different valid count': [422, /Recent N changed, expired or was already used/],
-  'forged token': [422, /Recent N changed, expired or was already used/],
-  'bad nonce': [403, /Invalid download request/],
-  'checked-row conflict': [422, /Invalid Recent N request/],
-  'filter conflict': [422, /Invalid Recent N request/],
-  'ALL conflict': [422, /Invalid Recent N request/],
-  'reverse mode conflict': [400, /Ambiguous Entry selection/],
-  'out of range': [422, /Invalid Recent N request/],
-  'GET download': [405, /POST required/],
-  'unauthenticated preview': [400, /^0\s*$/],
-  'signed-in without Entry permission': [422, /Invalid download request/],
-  'viewer uses another session preview': [422, /Recent N changed, expired or was already used/],
-  'denied uses another session preview': [403, /Not authorized/],
-  'other form with its own nonce': [422, /Recent N changed, expired or was already used/],
-  'expired preview': [422, /Recent N changed, expired or was already used/],
-  'changed status': [422, /Recent N changed, expired or was already used/],
-  'short-selection': [422, /Could not verify the complete Recent N selection/],
-  'meta-read': [422, /Could not verify the complete Recent N selection/],
-  'memory': [422, /exceeds available memory, time or temporary space/],
-  'same-size source changed before ZIP': [422, /Recent N changed, expired or was already used/],
-  'same-size source changed after ZIP': [422, /Recent N changed, expired or was already used/],
-  'missing source': [422, /missing or unreadable/i],
-  'committed file-free members': [422, /Recent N changed, expired or was already used/],
+// Complete messages and envelopes from pinned Product and WP 6.8.3 sources.
+// Record observed meaning only; no raw response text, headers, or arbitrary strings.
+const contracts=Object.freeze({
+  "same-session replay": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "forged count": [
+    422,
+    "HTML",
+    "INVALID_RECENT"
+  ],
+  "different valid count": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "forged token": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "bad nonce": [
+    403,
+    "HTML",
+    "INVALID_DOWNLOAD"
+  ],
+  "checked-row conflict": [
+    422,
+    "HTML",
+    "INVALID_RECENT"
+  ],
+  "filter conflict": [
+    422,
+    "HTML",
+    "INVALID_RECENT"
+  ],
+  "ALL conflict": [
+    422,
+    "HTML",
+    "INVALID_RECENT"
+  ],
+  "reverse mode conflict": [
+    400,
+    "HTML",
+    "AMBIGUOUS"
+  ],
+  "out of range": [
+    422,
+    "JSON_ERROR",
+    "INVALID_RECENT"
+  ],
+  "GET download": [
+    405,
+    "HTML",
+    "POST_REQUIRED"
+  ],
+  "unauthenticated preview": [
+    400,
+    "AJAX_ZERO",
+    "AJAX_ZERO"
+  ],
+  "signed-in without Entry permission": [
+    422,
+    "JSON_ERROR",
+    "INVALID_DOWNLOAD"
+  ],
+  "viewer uses another session preview": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "denied uses another session preview": [
+    403,
+    "HTML",
+    "NOT_AUTHORIZED"
+  ],
+  "other form with its own nonce": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "expired preview": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "changed status": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "short-selection": [
+    422,
+    "JSON_ERROR",
+    "INCOMPLETE_SELECTION"
+  ],
+  "meta-read": [
+    422,
+    "JSON_ERROR",
+    "INCOMPLETE_SELECTION"
+  ],
+  "memory": [
+    422,
+    "JSON_ERROR",
+    "RESOURCE_LIMIT"
+  ],
+  "same-size source changed before ZIP": [
+    422,
+    "HTML",
+    "STALE"
+  ],
+  "same-size source changed after ZIP": [
+    422,
+    "HTML",
+    "PREPARE_STALE"
+  ],
+  "missing source": [
+    422,
+    "JSON_ERROR",
+    "MISSING_UPLOAD"
+  ],
+  "committed file-free members": [
+    422,
+    "HTML",
+    "STALE"
+  ]
 });
-
-function classify(label, status, body, contentType) {
-  if (label === 'unauthenticated ZIP') return {ok:false,kind:'HOST_CONFIRMATION_REQUIRED'};
-  const contract = contracts[label];
-  if (!contract) return {ok: false, kind: 'INVALID_TEST_SETUP', reason: `Unspecified rejection contract: ${label}`};
-  const [expectedStatus, expectedReason] = contract;
-  if (status === 500) return {ok: false, kind: 'UNEXPECTED_HTTP_500', status, expectedStatus};
-  if (typeof body !== 'string' || !Number.isInteger(status))
-    return {ok: false, kind: 'INVALID_TEST_SETUP', reason: 'Response not captured'};
-  const actualReason = body.slice(0, 1000);
-  if (status !== expectedStatus || /application\/zip/i.test(contentType || '') ||
-      !expectedReason.test(body)) {
-    return {ok: false, kind: 'UNEXPECTED_REJECTION', status, expectedStatus,
-      expectedReason: String(expectedReason), actualReason};
+const messages=Object.freeze({
+  "STALE": "Recent N changed, expired or was already used. Check again before downloading.",
+  "INVALID_RECENT": "Invalid Recent N request",
+  "INVALID_DOWNLOAD": "Invalid download request",
+  "AMBIGUOUS": "Ambiguous Entry selection",
+  "POST_REQUIRED": "POST required",
+  "AJAX_ZERO": "0",
+  "NOT_AUTHORIZED": "Not authorized",
+  "INCOMPLETE_SELECTION": "Could not verify the complete Recent N selection",
+  "RESOURCE_LIMIT": "Recent N exceeds available memory, time or temporary space. Try fewer Entries.",
+  "PREPARE_STALE": "Cannot prepare flat ZIP: Recent N changed, expired or was already used. Check again before downloading.",
+  "MISSING_UPLOAD": "Referenced upload missing or unreadable"
+});
+function observedResponse(status,headers,bytes,expectedCss) {
+  const body=bytes.toString('utf8'), type=(headers['content-type']||'').toLowerCase();
+  const archive=/zip|octet-stream/.test(type)||Boolean(headers['content-disposition'])||bytes.includes(Buffer.from([0x50,0x4b,3,4]))||bytes.includes(Buffer.from([0x50,0x4b,5,6]));
+  let response_type=archive?'ARCHIVE_OR_ATTACHMENT':'OTHER', message_class='OTHER';
+  let message=null;
+  if(!archive && bytes.length>0 && bytes.length<=16384) {
+    if(/^application\/json(?:\s*;|$)/.test(type)){
+      try{
+        const o=JSON.parse(body);
+        if(o && o.success===false && typeof o.data?.message==='string' && body===JSON.stringify({success:false,data:{message:o.data.message}})){
+          response_type='JSON_ERROR';message=o.data.message;
+        }
+      }catch(_){}
+    }else if(/^text\/html(?:\s*;|$)/.test(type)){
+      if(body==='0'){response_type='AJAX_ZERO';message='0';}
+      else{
+        const page=body.match(/^\s*<!DOCTYPE html>\s*<html (?:lang="en-US"(?: dir="ltr")?|dir="ltr" lang="en-US")>\s*<head>\s*<meta http-equiv="Content-Type" content="text\/html; charset=utf-8"\s*\/>\s*<meta name="viewport" content="width=device-width, initial-scale=1.0">\s*<meta name='robots' content='((?:noindex|follow|nofollow|max-image-preview:large)(?:, (?:noindex|follow|nofollow|max-image-preview:large))*)'\s*\/>\s*<title>Flat ZIP download not available<\/title>\s*<style type="text\/css">([\s\S]*?)<\/style>\s*<\/head>\s*<body id="error-page">\s*<div class="wp-die-message">([^<>]*)<\/div>\s*<\/body>\s*<\/html>\s*$/i);
+        if(page && page[1].split(', ').includes('noindex') && typeof expectedCss==='string' && expectedCss.length>0 && page[2].trim()===expectedCss){
+          response_type='HTML';message=page[3];
+        }
+      }
+    }
+    message_class=Object.keys(messages).find(k=>messages[k]===message)||'OTHER';
   }
-  return {ok: true, kind: 'EXPECTED_PRODUCT_REJECTION', status, expectedStatus,
-    expectedReason: String(expectedReason), actualReason: body.slice(0, 250)};
+  return {actual_status:status,response_type,message_class,delivery:archive?'PROTECTED_CONTENT_DELIVERED':message_class!=='OTHER'?'NO_PROTECTED_CONTENT':'UNKNOWN',response_bytes:bytes.length,response_sha256:require('node:crypto').createHash('sha256').update(bytes).digest('hex')};
 }
-
-function requireRejection(label, status, body, contentType) {
-  const result = classify(label, status, body, contentType);
-  assert.equal(result.ok, true, JSON.stringify({label, ...result}));
-  return result;
+function classify(label,status,body,headers,expectedCss) {
+  if(label==='unauthenticated ZIP')return {ok:false,kind:'HOST_CONFIRMATION_REQUIRED'};
+  if(!Object.hasOwn(contracts,label)||!Number.isInteger(status)||!(Buffer.isBuffer(body)||typeof body==='string'))return {ok:false,kind:'INVALID_TEST_SETUP'};
+  const facts=observedResponse(status,typeof headers==='string'?{'content-type':headers}:headers||{},Buffer.from(body),expectedCss);
+  const [code,shape,message]=contracts[label];
+  const ok=status===code && facts.response_type===shape && facts.message_class===message && facts.delivery==='NO_PROTECTED_CONTENT';
+  return {...facts,ok,kind:ok?'EXPECTED_PRODUCT_REJECTION':status===500?'UNEXPECTED_HTTP_500':'UNEXPECTED_REJECTION'};
+}
+function requireRejection(...args){
+  const result=classify(...args);assert.equal(result.ok,true,JSON.stringify(result));return result;
 }
 // Fixed before the run, independently supported by WP 6.8.3 admin-post.php:47.
 const EXPECTED_HOST=Object.freeze({wordpress:'6.8.3',php:'8.2.35',action:'gfbrc_flat_zip_download',request_path:'/wp-admin/admin-post.php',method:'POST',anonymous:true,authenticated_handler:true,nopriv_handler:false,host_blob:'f880c41ac26a0cb35f28c9a1362eb5109886cf5a',die_handler_blob:'ac5650ec5df3c9c17d674d18a1effdf4154ada88',product_blob:'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd',origin:'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER',default_handler:true,actual_status:400,response_type:'HTML',response_reason:'WP_DEFAULT_EMPTY_DIE',delivery:'NO_PROTECTED_CONTENT',observation_stage:'HOST_RESPONSE_OBSERVED',playwright_version:'1.55.0'});
 const result=(ok,kind)=>({ok,kind,expected_status:400,expected_origin:EXPECTED_HOST.origin});
-function sameIdentity(r,id){return r && id && Object.keys(id).length===6 && ['repo','pr','head','tree','run','attempt'].every(k=>r[k]===id[k]) && id.repo==='rezahh107/GF-Bulk-Rename-Counter' && id.pr===56 && /^[a-f0-9]{40}$/.test(id.head) && /^[a-f0-9]{40}$/.test(id.tree) && /^[1-9][0-9]*$/.test(id.run) && /^[1-9][0-9]*$/.test(id.attempt);}
+function sameIdentity(r,id){return r && id && Object.keys(id).length===7 && ['repo','event','pr','head','tree','run','attempt'].every(k=>r[k]===id[k]) && id.repo==='rezahh107/GF-Bulk-Rename-Counter' && ((id.event==='pull_request' && Number.isSafeInteger(id.pr) && id.pr>0)||(id.event==='workflow_dispatch' && id.pr===null)) && /^[a-f0-9]{40}$/.test(id.head) && /^[a-f0-9]{40}$/.test(id.tree) && /^[1-9][0-9]*$/.test(id.run) && /^[1-9][0-9]*$/.test(id.attempt);}
 function hostGate(r,id,phase){
   if(!sameIdentity(r,id)||r.case_id!=='unauthenticated ZIP'||r.phase!==phase||!['preflight','browser'].includes(phase)||r.producer!=='installed-host-observer-and-playwright-http'||!/^[a-f0-9]{32}$/.test(r.request_id||'')) return result(false,'RESPONSE_EVIDENCE_MISMATCH');
   if(r.delivery==='PROTECTED_CONTENT_DELIVERED') return result(false,'SUCCESSFUL_UNAUTHORIZED_DELIVERY');
@@ -76,7 +201,7 @@ function classifyHost(current,preflight,activation,id,preflightDigest){
 }
 module.exports = {contracts, classify, requireRejection, hostGate, activationValid, classifyHost};
 
-// NC08-specific contract. The ordinary rejection classifier remains unchanged.
+// NC08-specific locale contract remains independently enforced; ordinary checks are EN fixture-bound.
 // Fixed from Recent_Download::request/prepare and the shipped fa_IR MO, not a
 // captured response. Exact JSON prevents an error-looking body from masking data.
 const NC08_MESSAGES = Object.freeze({en_US:'Invalid Recent N request', fa_IR:'درخواست دانلود ورودی‌های اخیر معتبر نیست.'});

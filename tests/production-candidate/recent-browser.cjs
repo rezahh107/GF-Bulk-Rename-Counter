@@ -95,17 +95,16 @@ const host = require('./recent-host-confirmation.cjs');
       fs.writeFileSync(path.join(lab, 'reports', 'recent-download-' + label + '.json'),
         JSON.stringify(receipt) + '\n');
     }
-    async function deny(response, label, expected) {
-      const body = await response.text();
-      const result = classify(label, response.status(), body,
-        response.headers()['content-type'] || '');
-      fs.writeFileSync(path.join(lab, 'reports', 'recent-rejection-' +
-        label.replace(/[^a-zA-Z0-9_-]+/g, '_') + '.json'),
-        JSON.stringify({case_id: label, head: process.env.BRC_CANDIDATE_HEAD,
-          actual_http_status: response.status(), ...result}) + '\n');
-      assert.equal(result.ok, true, JSON.stringify({label, ...result}));
-      if (expected) assert.match(body, expected, label);
-      console.log('PASS_RECENT_REJECTED', label, response.status(), result.kind);
+    async function deny(response, label) {
+      const bytes=await response.body(), url=new URL(response.url());
+      const route=url.origin===base && ['/wp-admin/admin-post.php','/wp-admin/admin-ajax.php'].includes(url.pathname)?url.pathname:'OTHER';
+      const result=classify(label,response.status(),bytes,response.headers(),host.expectedStyle());
+      const expectedRoute=require('./recent-rejection.cjs').contracts[label][1]==='HTML'?'/wp-admin/admin-post.php':'/wp-admin/admin-ajax.php';
+      if(route!==expectedRoute){result.ok=false;result.kind='UNEXPECTED_REJECTION';}
+      const record={...hostId,case_id:label,producer:'recent-browser-http-observation',route,...result};
+      fs.writeFileSync(path.join(lab,'reports','recent-rejection-'+label.replace(/[^a-zA-Z0-9_-]+/g,'_')+'.json'),JSON.stringify(record)+'\n');
+      assert.equal(result.ok,true,JSON.stringify(record));
+      console.log('PASS_RECENT_REJECTED',label,response.status(),result.kind);
     }
     const prepare = n => ({action: 'gfbrc_recent_prepare', form_id: String(cfg.form),
       _wpnonce: cfg.nonce, recent_n: String(n)});

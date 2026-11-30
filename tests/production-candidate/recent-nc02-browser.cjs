@@ -6,7 +6,6 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {chromium} = require('playwright-core');
 const {nc08Observe, nc08Verdict} = require('./recent-rejection.cjs');
-const {execFileSync} = require('node:child_process');
 
 let failureStage = 'START', observedHttpStatus = 0;
 const observedPhase = ['bad','healthy','nc08'].includes(process.argv[2]) ? process.argv[2] : 'bad';
@@ -54,11 +53,7 @@ const observedPhase = ['bad','healthy','nc08'].includes(process.argv[2]) ? proce
         _wpnonce:cfg.nonce, recent_n:'501'};
       // Read the earlier observation from the same exact native Run, not an old artifact.
       failureStage = 'NC08_BASELINE'; observedHttpStatus = 0;
-      const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
-      const id={repo:process.env.GITHUB_REPOSITORY,pr:56,head:git('rev-parse','HEAD'),tree:git('rev-parse','HEAD^{tree}'),run:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
-      const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
-      assert.ok(process.env.GITHUB_EVENT_NAME==='pull_request' && event.number===56 && event.pull_request.head.sha===id.head &&
-        id.head===process.env.BRC_CANDIDATE_HEAD && lab==='/tmp/brc-lab/nc02' && process.env.BRC_WP_PATH==='/tmp/brc-wordpress','NC08_CONTEXT_MISMATCH');
+      const id=require('./recent-host-confirmation.cjs').identity('/tmp/brc-lab/nc02');
       const form=expected.form;
       const earlierPath=path.join(path.dirname(lab),'reports/nc08-earlier.json');
       const earlier=JSON.parse(fs.readFileSync(earlierPath,'utf8'));

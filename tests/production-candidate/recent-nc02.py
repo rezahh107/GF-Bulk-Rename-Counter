@@ -271,25 +271,19 @@ def main(trace):
     require(env.get('BRC_NC02_DISPOSABLE') == '1', 'EXPLICIT_DISPOSABLE_LAB_GUARD_REQUIRED')
     head = git('rev-parse','HEAD'); tree = git('rev-parse','HEAD^{tree}')
     require(git('status','--porcelain','--untracked-files=no') == '', 'CHECKOUT_TRACKED_DIRTY')
-    call(['git','merge-base','--is-ancestor',PARENT,head])
     require(env.get('BRC_CANDIDATE_HEAD') == head, 'HEAD_BINDING_MISMATCH')
     require(git('rev-parse',f'{head}:{SOURCE}') == SOURCE_BLOB, 'PRODUCTION_BLOB_CHANGED')
-    # Fail if the child changes anything except the explicitly admitted orchestration.
-    allowed_paths = {'.github/workflows/native-zip-integration.yml',
-                     'tests/production-candidate/recent-nc02.py',
-                     'tests/production-candidate/recent-nc02-browser.cjs',
-                     'tests/production-candidate/recent-nc02-state.php',
-                     'tests/production-candidate/recent-nc02-local-test.py',
-                     'tests/production-candidate/recent-nc-derived.py',
-                     'tests/production-candidate/recent-nc-stage.py',
-                     'tests/production-candidate/recent-host-observer.php',
-                     'tests/production-candidate/recent-host-confirmation.cjs',
-                     'tests/production-candidate/recent-rejection.cjs',
-                     'tests/production-candidate/recent-rejection-local-tests.cjs',
-                     'tests/production-candidate/recent-browser.cjs',
-                     'tests/production-candidate/recent-mu.php'}
-    require(set(git('diff','--name-only',PARENT,head).splitlines()) <= allowed_paths,
-            'UNAPPROVED_CHILD_SCOPE')
+    # A02 ancestry/path scope is historical attribution, not a permanent ban on
+    # unrelated repository evolution. Admit only the exact intervention subject
+    # and independently accepted Oracle pair; installed-package equality and
+    # exact restoration remain mandatory below. Changed subjects need new review.
+    for rel, expected_blob in {
+        'includes/class-flat_zip_download.php':'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd',
+        'tests/production-candidate/recent-assert.py':'5a6d6cab9e4b01467ea03246e1209b7d83919bb4',
+        'tests/production-candidate/recent-evidence.php':'4ca61e85650a11b1d464067be985ad75f860202f',
+    }.items():
+        require(git('rev-parse',f'{head}:{rel}')==expected_blob,'PRODUCTION_BLOB_CHANGED')
+    require(env.get('GITHUB_WORKFLOW')=='Native WordPress ZIP qualification' and env.get('GITHUB_JOB')=='authentic-zip' and env.get('GITHUB_EVENT_NAME') in ('pull_request','workflow_dispatch'),'REAL_CI_CONTEXT_REQUIRED')
     mainlab = Path(env['BRC_LAB_DIR'])
     require(mainlab.resolve()==mainlab and (mainlab/'reports').is_dir(), 'UNSAFE_LAB_PATH')
     trace.start(mainlab/'reports/nc02-execution.json',head,tree,env)
