@@ -210,6 +210,14 @@ final class Recent_Download {
     }
 
     public static function assert_manifest(int $form, int $n, array $ids, array $plan): void {
+        // Experimental candidate: refresh request-local option caches before revalidation.
+        // External object-cache coherence is not established by this experiment.
+        if (!wp_using_ext_object_cache()) {
+            wp_cache_delete('alloptions', 'options');
+            wp_cache_delete('notoptions', 'options');
+            wp_cache_delete('gf_bulk_rename_options', 'options');
+            wp_cache_delete('gf_bulk_rename_per_form_rules', 'options');
+        }
         [$fresh_ids, $fresh_plan] = self::manifest($form, $n, false);
         if ($fresh_ids !== $ids || $fresh_plan !== $plan) { throw self::stale(); }
     }
