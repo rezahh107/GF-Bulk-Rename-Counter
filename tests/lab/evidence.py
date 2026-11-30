@@ -16,10 +16,10 @@ status=os.environ.get('SCENARIO_OUTCOME','')
 # Unknown reports are withheld, never copied blindly.
 result=lab/'focused-result.json'
 try:
-    if not result.is_file() or result.is_symlink() or result.stat().st_size>4096:
+    if not result.is_file() or result.is_symlink() or result.stat().st_size>12288:
         raise ValueError('missing report')
     r=json.loads(result.read_text())
-    if set(r)!={'scenario','scenario_source_sha256','cases'} or not re.fullmatch(r'[a-z0-9-]{1,80}',r['scenario']) or not re.fullmatch(r'[a-f0-9]{64}',r['scenario_source_sha256']) or not isinstance(r['cases'],list) or not 1<=len(r['cases'])<=32:
+    if set(r)!={'scenario','scenario_source_sha256','cases'} or not re.fullmatch(r'[a-z0-9-]{1,80}',r['scenario']) or not re.fullmatch(r'[a-f0-9]{64}',r['scenario_source_sha256']) or not isinstance(r['cases'],list) or not 1<=len(r['cases'])<=48:
         raise ValueError('invalid report')
     for row in r['cases']:
         if not isinstance(row,dict) or not 1<=len(row)<=24:
