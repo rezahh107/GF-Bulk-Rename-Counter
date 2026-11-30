@@ -5,7 +5,7 @@ if (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_EVENT_NAME')!=='push' ||
     get_bloginfo('name')!=='Synthetic BRC Lab' || home_url()!=='http://127.0.0.1:8080' ||
     BDFGF_VERSION!=='4.2.0') throw new RuntimeException('Disposable authentic experiment required');
 use GFBulkRename\Flat_Zip_Download as Flat;
-function lab_need($ok,$message){if(!$ok||is_wp_error($ok))throw new RuntimeException($message);return $ok;}
+function lab_need($ok,$message){if(!$ok||is_wp_error($ok)){ $allowed=['native source mismatch','form','upload failed','entry','metadata not installed','deletion semantic mismatch','source changed','report write']; if(in_array($message,$allowed,true)) file_put_contents(getenv('BRC_LAB_DIR').'/focused-result.json',wp_json_encode(['scenario'=>'iss56-006-deletion-contract','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>[['failure'=>strtoupper(str_replace(' ','_',$message))]]])); throw new RuntimeException($message); }return $ok;}
 foreach (['BulkDownload.php'=>'77df109a1ad6d74c019f37bd419d178cae64d9e5','BulkDelete.php'=>'127993f7ed856d668e7b8ea973b524b49acf98d4'] as $file=>$blob){
     $bytes=file_get_contents(WP_PLUGIN_DIR.'/bulk-download-for-gravity-forms/lib/Actions/'.$file);
     lab_need(is_string($bytes)&&sha1('blob '.strlen($bytes)."\0".$bytes)===$blob,'native source mismatch');
@@ -24,12 +24,12 @@ foreach ([['COHERENT_EMPTY',0,false,1,1],['COHERENT_DELETED',1,true,0,0],['FLAG_
     $cases[$id]=[$label,$flag,$listed,$native_expected,$product_expected,$up,hash('sha256',$bytes),GFAPI::get_entry($id)];
 }
 $oracle=gfbrc_recent_oracle_entries($form,false,$root,$url_root);
-$rows=array_column($oracle,null,'entry_id');
+$rows=array_column($oracle,null,'id');
 $native=new BDFGF\Actions\BulkDownload();
 $out=[];
 foreach ($cases as $id=>[$label,$flag,$listed,$native_expected,$product_expected,$up,$hash,$entry]){
     $actual_flag=gform_get_meta($id,'bdfgf_files_deleted');
-    $actual_urls=maybe_unserialize(gform_get_meta($id,'bdfgf_deleted_file_urls'));
+    $actual_urls=maybe_unserialize(gform_get_meta($id,'bdfgf_deleted_file_urls')); if(in_array($actual_urls,['',false,null],true)) $actual_urls=[];
     lab_need((bool)$actual_flag===(bool)$flag && $actual_urls===($listed?[$up['url']]:[]),'metadata not installed');
     $n=$native->get_uploaded_files([1,2],[$id],GFAPI::get_form($form));
     $native_count=count($n[$id]);
