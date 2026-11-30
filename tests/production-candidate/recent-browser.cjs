@@ -6,12 +6,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
+const {classify, activationValid, classifyHost, nc08Observe} = require('./recent-rejection.cjs');
+const host = require('./recent-host-confirmation.cjs');
 
 (async () => {
   const lab = process.env.BRC_LAB_DIR;
   const base = process.env.BRC_BASE_URL;
   const ajax = base + '/wp-admin/admin-ajax.php';
   const adminPost = base + '/wp-admin/admin-post.php';
+  // An independently observed same-run confirmation is mandatory before fixtures.
+  const hostId = host.identity();
+  const preflightBytes = fs.readFileSync(path.join(lab, 'reports/host-preflight.json'));
+  const activationBytes = fs.readFileSync(path.join(lab, 'reports/host-activation.json'));
+  const hostPreflight = JSON.parse(preflightBytes), hostActivation = JSON.parse(activationBytes);
+  const preflightDigest = host.sha(preflightBytes);
+  assert.ok(activationValid(hostPreflight, hostActivation, hostId, preflightDigest), 'HOST_CONFIRMATION_REQUIRED');
   function fixture(action, env = {}) {
     const out = execFileSync('php', [process.env.BRC_WP_CLI, '--path=' + process.env.BRC_WP_PATH,
       '--user=bootstrap_admin', 'eval-file', 'tests/production-candidate/recent-fixture.php'],
@@ -71,14 +80,31 @@ const {chromium} = require('playwright-core');
       const [result] = await Promise.all([page.waitForEvent('download'), download.click()]);
       assert.equal(result.suggestedFilename(),
         'gfbrc-recent-' + n + '-' + cfg.form + '-' + entries + '-entries-' + files + '-files.zip');
-      await result.saveAs(path.join(lab, 'recent-' + label + '.zip'));
+      const archive = path.join(lab, 'recent-' + label + '.zip');
+      await result.saveAs(archive);
       assert.equal(await result.failure(), null);
+      // The receipt exists only after a genuine Playwright download and saveAs.
+      const receipt = {
+        evidence_class: 'AUTHENTIC_CHROMIUM', producer: 'playwright-download-event',
+        case_id: label, head: process.env.BRC_CANDIDATE_HEAD,
+        run_id: process.env.GITHUB_RUN_ID, attempt_id: process.env.GITHUB_RUN_ATTEMPT,
+        download_file_name: result.suggestedFilename(), archive_name: path.basename(archive),
+        archive_sha256: createHash('sha256').update(fs.readFileSync(archive)).digest('hex'),
+        archive_bytes: fs.statSync(archive).size,
+      };
+      fs.writeFileSync(path.join(lab, 'reports', 'recent-download-' + label + '.json'),
+        JSON.stringify(receipt) + '\n');
     }
-    async function deny(response, label, expected) {
-      assert.ok(response.status() >= 400, label + ': ' + response.status());
-      assert.doesNotMatch(response.headers()['content-type'] || '', /application\/zip/);
-      if (expected) assert.match(await response.text(), expected, label);
-      console.log('PASS_RECENT_REJECTED', label, response.status());
+    async function deny(response, label) {
+      const bytes=await response.body(), url=new URL(response.url());
+      const route=url.origin===base && ['/wp-admin/admin-post.php','/wp-admin/admin-ajax.php'].includes(url.pathname)?url.pathname:'OTHER';
+      const result=classify(label,response.status(),bytes,response.headers(),host.expectedStyle());
+      const expectedRoute=require('./recent-rejection.cjs').contracts[label][1]==='HTML'?'/wp-admin/admin-post.php':'/wp-admin/admin-ajax.php';
+      if(route!==expectedRoute){result.ok=false;result.kind='UNEXPECTED_REJECTION';}
+      const record={...hostId,case_id:label,producer:'recent-browser-http-observation',route,...result};
+      fs.writeFileSync(path.join(lab,'reports','recent-rejection-'+label.replace(/[^a-zA-Z0-9_-]+/g,'_')+'.json'),JSON.stringify(record)+'\n');
+      assert.equal(result.ok,true,JSON.stringify(record));
+      console.log('PASS_RECENT_REJECTED',label,response.status(),result.kind);
     }
     const prepare = n => ({action: 'gfbrc_recent_prepare', form_id: String(cfg.form),
       _wpnonce: cfg.nonce, recent_n: String(n)});
@@ -150,11 +176,27 @@ const {chromium} = require('playwright-core');
     ]) {
       await deny(await page.request.post(adminPost, {form: {...request, ...patch}}), label);
     }
-    await deny(await page.request.post(ajax, {form: prepare(501)}), 'out of range');
+    // Observe the same request, without changing its Product contract or locale.
+    const earlierNc08 = await nc08Observe(page.request,prepare(501),'earlier',hostId,Number(setup.form),browser.version(),path.join(lab,'reports/nc08-earlier.json'));
+    // Retain ordinary response evidence independently of NC08 readiness.
+    await deny(earlierNc08.response, 'out of range');
+    assert.equal(earlierNc08.record.status,'PASS','NC08_EARLIER_CONTRACT_NOT_PROVEN');
     await deny(await page.request.get(adminPost + '?action=gfbrc_flat_zip_download'), 'GET download');
     const anon = await browser.newContext();
     try {
-      await deny(await anon.request.post(adminPost, {form: request}), 'unauthenticated ZIP');
+      // Re-observe the unchanged real Recent N anonymous request, with its
+      // existing preview payload. The observer does not alter host routing.
+      const observation = await host.observe(anon, request, 'browser', hostId, browser.version());
+      const observationPath = path.join(lab, 'reports/host-browser.json');
+      host.write(observationPath, observation);
+      const decision = classifyHost(observation, hostPreflight, hostActivation, hostId, preflightDigest);
+      host.write(path.join(lab, 'reports/recent-rejection-unauthenticated_ZIP.json'), {
+        ...hostId, case_id: host.CASE, producer: 'host-browser-gate',
+        preflight_sha256: preflightDigest, activation_sha256: host.sha(activationBytes),
+        browser_sha256: host.sha(fs.readFileSync(observationPath)), ...decision
+      });
+      assert.ok(decision.ok, 'HOST_BROWSER_REJECTION_FAILED');
+      console.log('PASS_RECENT_REJECTED', host.CASE, observation.actual_status, decision.kind);
       await deny(await anon.request.post(ajax, {form: prepare(50)}), 'unauthenticated preview');
     } finally { await anon.close(); }
     const actors = fixture('actors');
