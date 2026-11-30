@@ -1,0 +1,114 @@
+name: Focused WordPress engineering laboratory
+on:
+  push:
+    branches: ['experiment/gfbrc-*']
+permissions:
+  contents: read
+jobs:
+  focused:
+    name: Focused engineering experiment (not formal qualification)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BRC_WP_PATH: /tmp/brc-wordpress
+      BRC_LAB_DIR: /tmp/brc-lab
+      BRC_WP_CLI: /tmp/brc-wp-cli.phar
+      BRC_BASE_URL: http://127.0.0.1:8080
+      GPP_FIXTURE_COMMIT: fd661f562e52b68542ea12126842709ea8916114
+      GF_SHA256: 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b
+      GF_SIZE: '5300290'
+      # Versioned WordPress.org distribution, NOT the upstream GitHub source checkout.
+      BULK_ZIP_URL: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip
+      BULK_SHA256: f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4
+      BULK_SIZE: '56915'
+    steps:
+    steps:
+      - name: Check out exact experiment revision
+        id: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0 # Needed only for the pinned pre-EXT-001 rollback lifecycle test.
+
+      - name: Verify exact experiment checkout
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "rezahh107/GF-Bulk-Rename-Counter"
+          test "$GITHUB_EVENT_NAME" = push
+          [[ "$GITHUB_REF" == refs/heads/experiment/gfbrc-* ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          echo "Checked out target HEAD: $(git rev-parse HEAD) TREE: $(git rev-parse HEAD^{tree})"
+          test ! -e "$BRC_LAB_DIR"
+          test ! -e "$BRC_WP_PATH"
+          mkdir -p "$BRC_WP_PATH" "$BRC_LAB_DIR" "$BRC_LAB_DIR/reports" "$BRC_LAB_DIR/private-step-logs"
+          chmod 700 "$BRC_LAB_DIR"
+
+      - name: Check shared shell syntax and scenario syntax
+        run: |
+          set -euo pipefail
+          for p in tests/lab/provision/*.sh tests/lab/scenario.sh; do bash -n "$p"; done
+
+      - name: Set up pinned PHP with ZIP and MySQL extensions
+        id: php_setup
+        shell: bash
+        timeout-minutes: 18
+        run: bash tests/lab/provision/php_setup.sh
+
+      - name: Install WordPress 6.8.3 and checksum-verified WP-CLI
+        id: wordpress
+        shell: bash
+        run: bash tests/lab/provision/wordpress.sh
+
+      - name: Acquire authentic plugin distributions and assert identities
+        id: packages
+        shell: bash
+        run: bash tests/lab/provision/packages.sh
+
+      - name: Build real installable target ZIP and assert its source binding
+        id: build
+        shell: bash
+        run: bash tests/lab/provision/build.sh
+
+      - name: Activate real dependencies and install the generated target ZIP
+        id: activate
+        shell: bash
+        run: bash tests/lab/provision/activate.sh
+
+      - name: Verify installed subject and record experiment identity
+        id: identity
+        run: |
+          set -euo pipefail
+          python3 tests/lab/identity.py
+
+      - name: Execute checked-in focused scenario
+        id: scenario
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/lab/scenario.sh > "$BRC_LAB_DIR/private-step-logs/focused.log" 2>&1
+
+      - name: Collect bounded scenario evidence
+        if: always()
+        env:
+          SCENARIO_OUTCOME: ${{ steps.scenario.outcome }}
+        run: |
+          set -euo pipefail
+          python3 tests/lab/evidence.py
+
+      - name: Clean up disposable database container
+        if: always()
+        shell: bash
+        run: bash tests/lab/provision/cleanup.sh
+
+      - name: Preserve only validated focused evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: focused-lab-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+          path: /tmp/brc-lab/focused-public/
