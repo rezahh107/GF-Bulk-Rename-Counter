@@ -18,7 +18,7 @@ function lab_change($key, $value) {
     lab_need(proc_close($p) === 0, 'option writer failed');
 }
 function lab_observe($form, $id, $plan) {
-    try { Recent::assert_manifest($form, [$id], $plan); return 'ACCEPTED'; }
+    try { Recent::assert_manifest($form, 50, [$id], $plan); return 'ACCEPTED'; }
     catch (RuntimeException $e) {
         if ($e->getMessage() !== 'Recent N changed, expired or was already used. Check again before downloading.') throw $e;
         return 'REJECTED_STALE';
