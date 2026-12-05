@@ -579,12 +579,22 @@ final class Flat_Zip_Download {
         }
     }
 
-    public static function write_verified_zip(array $plan): string {
+    /** Disarm the request's cleanup before unlinking its own temporary file. */
+    public static function release_owned_zip(?string &$temp): void {
+        $path = $temp;
+        $temp = null;
+        if ($path !== null && !@unlink($path) && file_exists($path)) {
+            error_log('GFBRC temporary ZIP cleanup failed');
+        }
+    }
+
+    public static function write_verified_zip(array $plan, ?string &$owned_temp = null): string {
         if (!class_exists('ZipArchive')) { throw new RuntimeException(__('ZIP support unavailable', 'gf-bulk-rename-counter')); }
         $temp = wp_tempnam('gfbrc-independent-flat.zip');
         if (!$temp) { throw new RuntimeException(__('Temporary ZIP unavailable', 'gf-bulk-rename-counter')); }
-        $zip = new ZipArchive();
+        $owned_temp = $temp;
         try {
+            $zip = new ZipArchive();
             if ($zip->open($temp, ZipArchive::OVERWRITE) !== true) {
                 throw new RuntimeException(__('ZIP open failed', 'gf-bulk-rename-counter'));
             }
@@ -609,7 +619,7 @@ final class Flat_Zip_Download {
             self::verify_closed_zip($temp, $plan);
             return $temp;
         } catch (Throwable $e) {
-            @unlink($temp);
+            self::release_owned_zip($owned_temp);
             throw $e;
         }
     }
@@ -803,9 +813,13 @@ final class Flat_Zip_Download {
             $ids = array_values($ids);
         }
         $temp = null;
+        // A client disconnect may terminate PHP before finally runs.
+        register_shutdown_function(static function () use (&$temp): void {
+            self::release_owned_zip($temp);
+        });
         try {
             $plan = $all_plan ?? self::plan($form_id, $ids);
-            $temp = self::write_verified_zip($plan);
+            $temp = self::write_verified_zip($plan, $temp);
             if ($mode === 'all_form') {
                 All_Download::assert_manifest($form_id, $ids, $plan);
             } elseif ($mode === 'recent_n') {
@@ -840,7 +854,7 @@ final class Flat_Zip_Download {
             header('Content-Disposition: attachment; filename="' . $prefix . $form_id .
                 '-' . count($ids) . '-entries-' . count($plan) . '-files.zip"');
             header('Content-Length: ' . $size);
-            while (!feof($f)) {
+            while (!feof($f) && !connection_aborted()) {
                 $bytes = fread($f, 65536);
                 if ($bytes === false) { fclose($f); throw new RuntimeException(__('ZIP response read failed', 'gf-bulk-rename-counter')); }
                 echo $bytes;
@@ -849,12 +863,12 @@ final class Flat_Zip_Download {
         } catch (Throwable $e) {
             if (!$temp || !headers_sent()) {
                 // wp_die() exits the process, so clean up BEFORE invoking it.
-                if ($temp && is_file($temp)) { @unlink($temp); }
+                self::release_owned_zip($temp);
                 self::fail(sprintf(__('Cannot prepare flat ZIP: %s', 'gf-bulk-rename-counter'), $e->getMessage()), 422);
             }
             error_log('GFBRC flat ZIP stream error: ' . $e->getMessage());
         } finally {
-            if ($temp && is_file($temp)) { @unlink($temp); }
+            self::release_owned_zip($temp);
         }
         exit;
     }
