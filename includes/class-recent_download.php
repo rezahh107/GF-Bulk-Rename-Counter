@@ -210,6 +210,7 @@ final class Recent_Download {
     }
 
     public static function assert_manifest(int $form, int $n, array $ids, array $plan): void {
+        Flat_Zip_Download::refresh_naming_options();
         [$fresh_ids, $fresh_plan] = self::manifest($form, $n, false);
         if ($fresh_ids !== $ids || $fresh_plan !== $plan) { throw self::stale(); }
     }

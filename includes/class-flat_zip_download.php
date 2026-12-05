@@ -567,6 +567,18 @@ final class Flat_Zip_Download {
         return $plan;
     }
 
+    /** Refresh only the default WordPress request-local option cache.
+     * Persistent object-cache coherence is not established by this repair.
+     */
+    public static function refresh_naming_options(): void {
+        if (!wp_using_ext_object_cache()) {
+            wp_cache_delete('alloptions', 'options');
+            wp_cache_delete('notoptions', 'options');
+            wp_cache_delete('gf_bulk_rename_options', 'options');
+            wp_cache_delete(Form_Naming_Rules::OPTION_NAME, 'options');
+        }
+    }
+
     public static function write_verified_zip(array $plan): string {
         if (!class_exists('ZipArchive')) { throw new RuntimeException(__('ZIP support unavailable', 'gf-bulk-rename-counter')); }
         $temp = wp_tempnam('gfbrc-independent-flat.zip');
