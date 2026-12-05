@@ -91,6 +91,14 @@ jobs:
         run: bash tests/lab/provision/activate.sh
 
 
+      - name: Reject Batch B stale naming and interrupted ZIP regressions
+        id: batch_b
+        shell: bash
+        run: |
+          set -euo pipefail
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --quiet eval-file tests/production-candidate/batch-b-naming.php
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --quiet eval-file tests/production-candidate/batch-b-interrupt.php
+
       - name: Independently confirm installed WordPress anonymous host rejection
         id: host_confirmation
         shell: bash
