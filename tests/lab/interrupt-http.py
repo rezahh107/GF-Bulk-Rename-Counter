@@ -43,8 +43,8 @@ with payload.open('wb') as out:
         out.write(chunk)
 conn.close()
 with zipfile.ZipFile(payload) as z:
-    need(z.namelist()==['d125.bin'],'independent name/occurrence')
-    need(hashlib.sha256(z.read('d125.bin')).hexdigest()==cfg['sha'],'independent bytes')
+    need(z.namelist()==['d125.txt'],'independent name/occurrence')
+    need(hashlib.sha256(z.read('d125.txt')).hexdigest()==cfg['sha'],'independent bytes')
 payload.unlink()
 barrier()
 need(temps()==before,'healthy temp cleanup')

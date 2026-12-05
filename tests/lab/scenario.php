@@ -12,7 +12,7 @@ $form = (int)need(GFAPI::add_form(['title'=>'Synthetic interruption','fields'=>[
     ['id'=>1,'type'=>'fileupload','label'=>'File'],['id'=>5,'type'=>'text','label'=>'Counter']
 ], 'button'=>['type'=>'text','text'=>'Submit']]), 'form');
 $bytes = random_bytes(24 * 1024 * 1024);
-$upload = wp_upload_bits('focused-interruption-source.bin', null, $bytes);
+$upload = wp_upload_bits('focused-interruption-source.txt', null, $bytes);
 need(empty($upload['error']), 'upload');
 unset($bytes);
 $id = (int)need(GFAPI::add_entry(['form_id'=>$form, '1'=>$upload['url'], '5'=>'125']), 'entry');
