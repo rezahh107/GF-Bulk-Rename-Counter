@@ -158,7 +158,7 @@ final class New_Identity_Crosscheck {
     }
 
     /** Independent URL -> local bytes. Unsupported remote or unstable source is unknown. */
-    private static function source(int $form, string $url, int $remaining): ?array {
+    private static function source(int $form, int $entry_id, string $url, int $remaining): ?array {
         $decoded = rawurldecode($url);
         if (preg_match('/[\x00-\x1f\x7f\\\\]/', $decoded)) { return null; }
         $parsed = wp_parse_url($decoded);
@@ -166,10 +166,26 @@ final class New_Identity_Crosscheck {
             !empty($parsed['user']) || !empty($parsed['pass']) ||
             !empty($parsed['query']) || !empty($parsed['fragment'])) { return null; }
         $wp = wp_upload_dir();
-        $roots = [[(string)$wp['baseurl'], (string)$wp['basedir']]];
+        $roots = [];
+        if (is_callable(['\GF_Field_FileUpload', 'get_upload_root_info'])) {
+            $configured = \GF_Field_FileUpload::get_upload_root_info($form);
+            if (!is_array($configured) || !is_string($configured['url'] ?? null) ||
+                !is_string($configured['path'] ?? null) || $configured['path'] === '') { return null; }
+            $roots[] = [$configured['url'], $configured['path']];
+        }
+        $roots[] = [(string)$wp['baseurl'], (string)$wp['basedir']];
         $gfu = \GFFormsModel::get_upload_url($form);
         $gfp = \GFFormsModel::get_upload_path($form);
         if (is_string($gfu) && is_string($gfp)) { $roots[] = [$gfu, $gfp]; }
+        $stored = false;
+        if (is_callable(['\GF_Field_FileUpload', 'get_file_upload_path_meta_key_hash'])) {
+            $key = \GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+            global $_gform_lead_meta;
+            if (is_array($_gform_lead_meta)) {
+                unset($_gform_lead_meta[get_current_blog_id() . '_' . $entry_id . '_' . $key]);
+            }
+            $stored = maybe_unserialize(gform_get_meta($entry_id, $key));
+        }
         foreach ($roots as [$baseurl, $basedir]) {
             $base = wp_parse_url($baseurl);
             if (!is_array($base) || strcasecmp($base['scheme'] ?? '', $parsed['scheme'] ?? '') !== 0 ||
@@ -181,6 +197,16 @@ final class New_Identity_Crosscheck {
             $segments = explode('/', $relative);
             if ($relative === '' || in_array('', $segments, true) ||
                 in_array('.', $segments, true) || in_array('..', $segments, true)) { return null; }
+            // Independently ask the host for its Entry-aware physical mapping.
+            // A saved mapping outside the selected configured root is unknown.
+            if (!in_array($stored, [false, null, ''], true)) {
+                if (!is_array($stored) || !is_string($stored['url'] ?? null) ||
+                    !is_string($stored['path'] ?? null) ||
+                    !is_callable(['\GFFormsModel', 'get_physical_file_path'])) { return null; }
+                $native = \GFFormsModel::get_physical_file_path($url, $entry_id);
+                if (!is_string($native) || wp_normalize_path($native) !==
+                    wp_normalize_path(rtrim($basedir, '/\\') . '/' . $relative)) { return null; }
+            }
             $root = realpath($basedir);
             $path = $root ? realpath($root . '/' . $relative) : false;
             if (!$root || !$path || !str_starts_with($path, $root . DIRECTORY_SEPARATOR) ||
@@ -200,7 +226,7 @@ final class New_Identity_Crosscheck {
         $remaining = self::MAX_SOURCE_BYTES;
         foreach ($observation['occurrences'] as $index => $item) {
             if ($item['deleted']) { continue; }
-            $samples[$index] = $remaining > 0 ? self::source($form, $item['url'], $remaining) : null;
+            $samples[$index] = $remaining > 0 ? self::source($form, $item['entry_id'], $item['url'], $remaining) : null;
             if ($samples[$index] !== null) { $remaining -= $samples[$index]['size']; }
         }
         return $samples;

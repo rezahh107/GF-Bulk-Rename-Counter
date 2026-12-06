@@ -368,11 +368,20 @@ final class Flat_Zip_Download {
         wp_die(esc_html($message), esc_html__('Flat ZIP download not available', 'gf-bulk-rename-counter'), ['response' => $status]);
     }
 
-    private static function upload_source(string $url, int $form_id): string {
-        // Use GF's configured upload root (including gform_upload_path) and the
-        // WP media root. Never resolve other hosts, stream wrappers or traversal.
+    private static function upload_source(string $url, int $form_id, int $entry_id): string {
+        // The current host-configured GF mapping wins over overlapping WP roots.
+        // Entry metadata can veto a mapping, but cannot authorize a new root.
         $wp = wp_upload_dir();
-        $roots = [[(string)$wp['baseurl'], (string)$wp['basedir']]];
+        $roots = [];
+        if (is_callable(['\GF_Field_FileUpload', 'get_upload_root_info'])) {
+            $configured = \GF_Field_FileUpload::get_upload_root_info($form_id);
+            if (!is_array($configured) || !is_string($configured['url'] ?? null) ||
+                !is_string($configured['path'] ?? null) || $configured['path'] === '') {
+                throw new RuntimeException(__('File URL outside configured upload directories', 'gf-bulk-rename-counter'));
+            }
+            $roots[] = [$configured['url'], $configured['path']];
+        }
+        $roots[] = [(string)$wp['baseurl'], (string)$wp['basedir']];
         $gf_url = \GFFormsModel::get_upload_url($form_id);
         $gf_path = \GFFormsModel::get_upload_path($form_id);
         if (is_string($gf_url) && is_string($gf_path)) { $roots[] = [$gf_url, $gf_path]; }
@@ -382,6 +391,15 @@ final class Flat_Zip_Download {
         if (!is_array($u) || !in_array(strtolower($u['scheme'] ?? ''), ['http','https'], true) ||
             !empty($u['user']) || !empty($u['pass']) || !empty($u['query']) || !empty($u['fragment'])) {
             throw new RuntimeException(__('Unsupported file URL', 'gf-bulk-rename-counter'));
+        }
+        $stored = false;
+        if (is_callable(['\GF_Field_FileUpload', 'get_file_upload_path_meta_key_hash'])) {
+            $key = \GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+            global $_gform_lead_meta;
+            if (is_array($_gform_lead_meta)) {
+                unset($_gform_lead_meta[get_current_blog_id() . '_' . $entry_id . '_' . $key]);
+            }
+            $stored = maybe_unserialize(gform_get_meta($entry_id, $key));
         }
         foreach ($roots as [$baseurl, $basedir]) {
             $base = wp_parse_url($baseurl);
@@ -395,6 +413,19 @@ final class Flat_Zip_Download {
             $segments = explode('/', $relative);
             if ($relative === '' || in_array('..', $segments, true) || in_array('.', $segments, true) ||
                 in_array('', $segments, true)) { throw new RuntimeException(__('Invalid file path', 'gf-bulk-rename-counter')); }
+            // Never open a metadata-supplied path. Require its lexical mapping to
+            // agree with the selected configured root before opening that root.
+            if (!in_array($stored, [false, null, ''], true)) {
+                $saved_url = is_array($stored) ? ($stored['url'] ?? null) : null;
+                $saved_path = is_array($stored) ? ($stored['path'] ?? null) : null;
+                $saved_prefix = is_string($saved_url) ? rtrim(rawurldecode($saved_url), '/') . '/' : '';
+                if (!is_string($saved_path) || $saved_prefix === '' ||
+                    !str_starts_with($decoded_url, $saved_prefix) ||
+                    wp_normalize_path(rtrim($saved_path, '/\\') . '/' . substr($decoded_url, strlen($saved_prefix))) !==
+                    wp_normalize_path(rtrim($basedir, '/\\') . '/' . $relative)) {
+                    throw new RuntimeException(__('File URL outside configured upload directories', 'gf-bulk-rename-counter'));
+                }
+            }
             $root = realpath($basedir);
             $file = $root ? realpath($root . '/' . $relative) : false;
             if (!$root || !$file || !str_starts_with($file, $root . DIRECTORY_SEPARATOR) ||
@@ -492,7 +523,7 @@ final class Flat_Zip_Download {
                     }
                     $seen_urls[$url] = true;
                     if (isset($deleted_set[$url])) { continue; }
-                    $path = self::upload_source($url, $form_id);
+                    $path = self::upload_source($url, $form_id, (int)$entry_id);
                     $base = sanitize_file_name(wp_basename($path));
                     if ($rule !== null && in_array($rule['method'], ['single', 'composite'], true)) {
                         $base = Naming_Strategy::candidate($rule, $entry, $path);
