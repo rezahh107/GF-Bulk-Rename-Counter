@@ -172,18 +172,24 @@ function bc_child($lab,$fixture,$label){
     bc_need(proc_close($proc)===0&&is_file($out),'fresh child result');
     $row=json_decode(file_get_contents($out),true,512,JSON_THROW_ON_ERROR);$row['case']=$label;return $row;
 }
-$forms=['DEFAULT'=>bc_form('metadata default'),'SEPARATE'=>bc_form('metadata separate'),
-    'OVERLAP'=>bc_form('metadata overlap'),'LEGACY'=>bc_form('metadata legacy',false)];
+$cases=[];$stage='FORMS';
+try {
+$forms=['DEFAULT'=>bc_form('metadata default'),'SEPARATE'=>bc_form('metadata separate slash'),
+    'OVERLAP'=>bc_form('metadata overlap slash'),'LEGACY'=>bc_form('metadata legacy',false),
+    'NOSLASH_SEPARATE'=>bc_form('metadata separate no slash'),'NOSLASH_OVERLAP'=>bc_form('metadata overlap no slash')];
 $maps=[
-    $forms['SEPARATE']=>['path'=>$lab.'/bc-meta-separate','url'=>home_url('/bc-meta-separate')],
-    $forms['OVERLAP']=>['path'=>$lab.'/bc-meta-overlap','url'=>rtrim($wp['baseurl'],'/').'/bc-meta-overlap']
+    $forms['SEPARATE']=>['path'=>$lab.'/bc-meta-separate/','url'=>home_url('/bc-meta-separate/')],
+    $forms['OVERLAP']=>['path'=>$lab.'/bc-meta-overlap/','url'=>rtrim($wp['baseurl'],'/').'/bc-meta-overlap/'],
+    $forms['NOSLASH_SEPARATE']=>['path'=>$lab.'/bc-no-separate','url'=>home_url('/bc-no-separate')],
+    $forms['NOSLASH_OVERLAP']=>['path'=>$lab.'/bc-no-overlap','url'=>rtrim($wp['baseurl'],'/').'/bc-no-overlap']
 ];
 foreach($maps as $m)bc_need(wp_mkdir_p($m['path']),'custom directory');
 $mu=WPMU_PLUGIN_DIR;bc_need(wp_mkdir_p($mu),'mu directory');bc_meta_mu($mu,$maps);
 add_filter('gform_upload_path',static fn($info,$form)=>$maps[(int)$form]??$info,10,2);
 update_option('gravityformsaddon_gravityformswebapi_settings',['enabled'=>'1']);
-$cases=[];$historical=null;
+$historical=null;
 foreach($forms as $label=>$form){
+    $stage=$label;
     $name='bc-native-'.$form.'.txt';$bytes="host-meta-$form\n";
     $input=$lab.'/bc-meta-input-'.$form;bc_need(wp_mkdir_p($input),'input directory');
     $p=$input.'/'.$name;file_put_contents($p,$bytes);
@@ -198,14 +204,45 @@ foreach($forms as $label=>$form){
             $row['host_exact']=is_string($actual)&&is_array($urls)&&count($urls)===1;
             if($row['host_exact']){
                 $row+=bc_meta_witness($form,$id,$urls[0],$actual,$label);
-                if($label==='OVERLAP'){
+                if(isset($maps[$form])){
+                    $url=$urls[0];$config=$maps[$form];
+                    $expected_url=rtrim($config['url'],'/').'/'.$name;
+                    $row['url_shape']=$url===$expected_url?'SEPARATED':($url===rtrim($config['url'],'/').$name?'JOINED':'OTHER');
+                    $row['disk_shape']=$actual===rtrim($config['path'],'/').'/'.$name?'EXACT':'OTHER';
+                    $row['configured_pair']=bc_info_map($config,$url,$actual);
+                    $sentinel='bc-unused-sentinel-'.$form.'.txt';
+                    try{
+                        $target=GFFormsModel::get_file_upload_path($form,$sentinel);
+                        $row['upload_target']=bc_info_map($target,rtrim($config['url'],'/').'/'.$sentinel,rtrim($config['path'],'/').'/'.$sentinel);
+                    }catch(Throwable $e){$row['upload_target']='THREW';}
+                }
+                $row['planner']=bc_observe($form,$id,[$name=>$bytes],[$actual=>$bytes])['observed'];
+                if($label==='OVERLAP'&&($row['url_shape']??null)==='SEPARATED'&&($row['configured_pair']??null)==='EXACT_ROOT'){
+                    // Actual host-generated URL with a matching, wrong WP file.
+                    $relative_wp=substr(parse_url($urls[0],PHP_URL_PATH),strlen(rtrim(parse_url($wp['baseurl'],PHP_URL_PATH),'/'))+1);
+                    bc_need(str_starts_with($relative_wp,'bc-meta-overlap/'),'valid decoy URL');
+                    $wp_decoy=$wp['basedir'].'/'.$relative_wp;
+                    bc_need(wp_mkdir_p(dirname($wp_decoy))&&!file_exists($wp_decoy),'decoy directory');
+                    file_put_contents($wp_decoy,'DECOY');
+                    try{
+                        $d=bc_observe($form,$id,[$name=>$bytes],[$actual=>$bytes,$wp_decoy=>'DECOY']);
+                        $ob=\GFBulkRename\New_Identity_Crosscheck::observe($form,[['id'=>$id,'status'=>'active']],[],[]);
+                        $before=\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob);
+                        $classification='UNAVAILABLE';
+                        try{
+                            $plan=Flat::plan($form,[$id]);
+                            $diag=\GFBulkRename\New_Identity_Crosscheck::evaluate($ob,[$id],$plan,$before,\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob),\GFBulkRename\New_Identity_Crosscheck::stable_entries($form,$ob));
+                            $classification=$diag['classification'];
+                        }catch(Throwable $e){}
+                        $cases[]=['case'=>'VALID_HOST_DECOY','observed'=>$d['observed'],'diagnostic'=>$classification,'sources_unchanged'=>$d['sources_unchanged']];
+                    }finally{unlink($wp_decoy);}
                     $relative=substr($urls[0],strlen(rtrim($maps[$form]['url'],'/'))+1);
                     bc_need($relative!==''&&!str_contains($relative,'..'),'historical relative');
                     $new_root=$lab.'/bc-meta-remapped';$new=$new_root.'/'.rawurldecode($relative);
                     bc_need(wp_mkdir_p(dirname($new)),'remapped directory');
                     file_put_contents($new,'DECOY');
                     $historical=['form'=>$form,'id'=>$id,'url'=>$urls[0],'old'=>$actual,'new'=>$new,'raw'=>$raw,'sha'=>hash('sha256',$bytes)];
-                    $changed=$maps;$changed[$form]['path']=$new_root;
+                    $changed=$maps;$changed[$form]['path']=$new_root.'/';
                 }
             }
         }
@@ -213,6 +250,7 @@ foreach($forms as $label=>$form){
     $cases[]=$row;
 }
 if($historical!==null){
+    $stage='HISTORICAL';
     bc_meta_mu($mu,$changed);
     $cases[]=bc_child($lab,$historical,'HISTORICAL_REMAP');
     // Simulate unavailable original in a disposable fixture, never real data.
@@ -222,6 +260,10 @@ if($historical!==null){
     $cases[]=['case'=>'RESTORED','host_exact'=>hash_file('sha256',$old)===$historical['sha']];
     bc_meta_mu($mu,$maps);
 }
-$report=['scenario'=>'batch-c-native-entry-path','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
-$payload=wp_json_encode($report);bc_need(strlen($payload)<=4096,'bounded report size');
-bc_need(file_put_contents($lab.'/focused-result.json',$payload)!==false,'report write');
+ } catch(Throwable $e) {
+    $cases[]=['case'=>'HARNESS_ERROR','stage'=>$stage];throw $e;
+ } finally {
+    $report=['scenario'=>'batch-c-valid-config-discriminator','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
+    $payload=wp_json_encode($report);bc_need(strlen($payload)<=4096,'bounded report size');
+    bc_need(file_put_contents($lab.'/focused-result.json',$payload)!==false,'report write');
+ }
