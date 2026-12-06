@@ -71,7 +71,11 @@ function bc_observe($form,$id,$expected,$sources=[]) {
 }
 function bc_case($name,$form,$raw,$expected,$sources=[]){
     $id=bc_add($form,$raw);
-    return ['case'=>$name,'entry_id'=>$id]+bc_observe($form,$id,$expected,$sources);
+    $ob=\GFBulkRename\New_Identity_Crosscheck::observe($form,[['id'=>$id,'status'=>'active']],[],[]);
+    $row=['case'=>$name,'entry_id'=>$id]+bc_observe($form,$id,$expected,$sources);
+    $row['observer_complete']=($ob['complete']??false)===true;
+    $row['observer_count']=count($ob['occurrences']??[]);
+    return $row;
 }
 function bc_submit($form,$paths,$multi) {
     $cmd=['curl','--silent','--show-error','--max-time','30','--write-out',"\n%{http_code}"];
@@ -111,6 +115,7 @@ $cases[]=bc_case('EMPTY_OBJECT',$f,'{}',[]);
 $cases[]=bc_case('NUMERIC_OBJECT',$f,wp_json_encode((object)[$a['url'],$b['url']]),[]);
 $cases[]=bc_case('DUPLICATE_KEY',$f,'{"0":'.wp_json_encode($a['url']).',"0":'.wp_json_encode($b['url']).'}',[]);
 $cases[]=bc_case('NAMED_OBJECT',$f,wp_json_encode(['name'=>$a['url']]),[]);
+$cases[]=bc_case('MIXED_INVALID',$f,wp_json_encode([$a['url'],(object)[]]),[],$source);
 $cases[]=bc_case('FOREIGN_HOST',$f,'http://invalid.example/bc-a.txt',[]);
 $cases[]=bc_case('TRAVERSAL',$f,rtrim($wp['baseurl'],'/').'/../bc-a.txt',[]);
 $outside=$lab.'/bc-outside.txt';file_put_contents($outside,'outside');
@@ -158,11 +163,62 @@ foreach(['HOST_DEFAULT'=>$default,'HOST_SEPARATE'=>$separate,'HOST_OVERLAP'=>$ov
             $row['configured_root_match']=!isset($maps[$form])||rtrim((string)GFFormsModel::get_upload_path($form),'/')===rtrim($maps[$form]['path'],'/');
             if($row['host_bytes_match']&&$row['host_occurrences']===count($expected)){
                 unset($row['observed']);$row+=bc_observe($form,$id,$expected,$disk);
+                // The physical file discovered from the upload input is the oracle.
+                // Compare native methods without adopting their return as trust.
+                $native=['case'=>'API_'.substr($label,5),'physical'=>'UNAVAILABLE','upload_path'=>'UNAVAILABLE','upload_url'=>'UNAVAILABLE'];
+                $actual_url=$urls[0];$name=basename(parse_url($actual_url,PHP_URL_PATH));
+                $actual_file=bc_find($root,$name,$expected[$name]??'');
+                try {
+                    if(is_callable(['GFFormsModel','get_physical_file_path'])){
+                        $p=GFFormsModel::get_physical_file_path($actual_url);
+                        $native['physical']=is_string($p)&&realpath($p)===$actual_file?'EXACT':'OTHER';
+                    }
+                } catch(Throwable $e){$native['physical']='THREW';}
+                try {
+                    if(is_callable(['GFFormsModel','get_file_upload_path'])){
+                        $target=GFFormsModel::get_file_upload_path($form,$name);
+                        if(is_array($target)){
+                            $p=$target['path']??null;$u=$target['url']??null;
+                            $native['upload_path']=is_string($p)&&realpath($p)===$actual_file?'FILE':(is_string($p)&&realpath(rtrim($p,'/').'/'.$name)===$actual_file?'DIR':'OTHER');
+                            $native['upload_url']=$u===$actual_url?'FILE':(is_string($u)&&rtrim($u,'/').'/'.$name===$actual_url?'DIR':'OTHER');
+                        }
+                    }
+                }catch(Throwable $e){$native['upload_path']='THREW';$native['upload_url']='THREW';}
+                $cases[]=$native;
+                if($label==='HOST_OVERLAP'){
+                    $decoys=[];
+                    foreach($urls as $url){
+                        $relative=substr(parse_url($url,PHP_URL_PATH),strlen(rtrim(parse_url($wp['baseurl'],PHP_URL_PATH),'/'))+1);
+                        bc_need(str_starts_with($relative,'bc-mapped/'),'decoy root');
+                        $p=$wp['basedir'].'/'.$relative;bc_need(wp_mkdir_p(dirname($p)),'decoy directory');
+                        bc_need(!file_exists($p),'decoy must be new');
+                        file_put_contents($p,'DECOY '.basename($p));$decoys[$p]='DECOY '.basename($p);
+                    }
+                    $decoy=bc_observe($form,$id,$expected,$disk+$decoys);
+                    $ob=\GFBulkRename\New_Identity_Crosscheck::observe($form,[['id'=>$id,'status'=>'active']],[],[]);
+                    $before=\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob);
+                    $classification='UNAVAILABLE';
+                    try{$plan=Flat::plan($form,[$id]);$after=\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob);
+                        $d=\GFBulkRename\New_Identity_Crosscheck::evaluate($ob,[$id],$plan,$before,$after,\GFBulkRename\New_Identity_Crosscheck::stable_entries($form,$ob));
+                        $classification=$d['classification'];
+                    }catch(Throwable $e){}
+                    $cases[]=['case'=>'HOST_DECOY','observed'=>$decoy['observed'],'diagnostic'=>$classification,'sources_unchanged'=>$decoy['sources_unchanged']];
+                    foreach($decoys as $p=>$_)unlink($p);
+                }
             }
         }
     }
     $cases[]=$row;
 }
-$report=['scenario'=>'batch-c-host-contract','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
+// Keep only decisive bounded evidence; the independent source/ZIP checks still run.
+foreach($cases as &$row){
+    unset($row['entry_id'],$row['http'],$row['configured_root_match'],$row['shape']);
+    if(isset($row['names_match'],$row['hashes_match'],$row['bytes_match'])){
+        $row['exact_members']=$row['names_match']&&$row['hashes_match']&&$row['bytes_match'];
+        unset($row['names_match'],$row['hashes_match'],$row['bytes_match']);
+    }
+}
+unset($row);
+$report=['scenario'=>'batch-c-parser-native-path','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
 $payload=wp_json_encode($report);bc_need(strlen($payload)<=4096,'bounded report size');
 bc_need(file_put_contents($lab.'/focused-result.json',$payload)!==false,'report write');
