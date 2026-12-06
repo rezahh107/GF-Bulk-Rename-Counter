@@ -39,7 +39,7 @@ function bc_parser_zip(array $plan,array $expected): void {
 }
 $keys=['gf_bulk_rename_options','gf_bulk_rename_per_form_rules'];
 $before=array_map(static fn($k)=>get_option($k,false),$keys);
-$forms=[];$sources=[];
+$forms=[];$sources=[];$entries=[];
 try {
     update_option($keys[0],['form_id'=>0,'counter_field_id'=>0]);update_option($keys[1],[]);
     $forms[]=$multi=bc_parser_form(true);$forms[]=$single=bc_parser_form(false);
@@ -64,6 +64,7 @@ try {
     ];
     foreach($cases as [$name,$form,$raw,$expected,$members,$count]){
         $id=(int)bc_parser_need(GFAPI::add_entry(['form_id'=>$form,'1'=>$raw]),'entry creation');
+        $entries[$id]=$form;
         $entry=GFAPI::get_entry($id);
         bc_parser_need(is_array($entry)&&($entry['1']??'')===$raw&&($entry['status']??null)==='active','exact stored GF value');
         if($name==='REPEAT'){
@@ -101,6 +102,15 @@ try {
     echo "PASS_BATCH_C_PARSER_SHARED_BOUNDED_NEW_OBSERVER_EXACT_BYTES\n";
 } finally {
     foreach($keys as $i=>$key){if($before[$i]===false)delete_option($key);else update_option($key,$before[$i]);}
-    foreach($forms as $form)GFAPI::delete_form($form);
+    // The host's deletion routine cannot consume intentionally malformed upload JSON.
+    // Normalize only our tracked disposable fixtures, after all preservation assertions.
+    foreach($entries as $id=>$form){
+        $entry=GFAPI::get_entry($id);
+        bc_parser_need(is_array($entry)&&(int)$entry['form_id']===$form,'cleanup fixture identity');
+        bc_parser_need(GFAPI::update_entry_field($id,1,''),'cleanup clear synthetic upload');
+        $cleared=GFAPI::get_entry($id);
+        bc_parser_need(is_array($cleared)&&($cleared['1']??'')==='','cleanup clear readback');
+    }
+    foreach($forms as $form)bc_parser_need(GFAPI::delete_form($form),'cleanup form deletion');
     foreach($sources as $path=>$_)if(is_file($path))unlink($path);
 }
