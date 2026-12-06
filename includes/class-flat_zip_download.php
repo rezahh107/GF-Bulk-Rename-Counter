@@ -476,11 +476,12 @@ final class Flat_Zip_Download {
             $seen_urls = [];
             foreach ($fields as $field_id) {
                 $raw = $entry[$field_id] ?? '';
-                if ($admit_source !== null && !is_string($raw)) {
+                if (!is_string($raw)) {
                     throw new RuntimeException(__('Invalid stored upload reference', 'gf-bulk-rename-counter'));
                 }
-                if (!is_string($raw) || $raw === '') { continue; }
-                $decoded = json_decode($raw, true);
+                if ($raw === '') { continue; }
+                // Preserve the distinction between a JSON list and a JSON object.
+                $decoded = json_decode($raw);
                 if (json_last_error() !== JSON_ERROR_NONE) { $decoded = [$raw]; }
                 if (!is_array($decoded) || array_values($decoded) !== $decoded) {
                     throw new RuntimeException(__('Invalid stored multi-file data', 'gf-bulk-rename-counter'));

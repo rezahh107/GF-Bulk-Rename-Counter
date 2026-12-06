@@ -50,7 +50,8 @@ final class New_Identity_Crosscheck {
                     if (!is_string($raw)) { throw new \RuntimeException('invalid_upload_field'); }
                     $values[$id][$field] = $raw;
                     if ($raw === '') { continue; }
-                    $urls = json_decode($raw, true);
+                    // Objects (including numeric and duplicate keys) are not file lists.
+                    $urls = json_decode($raw);
                     if (json_last_error() !== JSON_ERROR_NONE) { $urls = [$raw]; }
                     if (!is_array($urls) || array_values($urls) !== $urls) {
                         throw new \RuntimeException('invalid_multifile_field');
