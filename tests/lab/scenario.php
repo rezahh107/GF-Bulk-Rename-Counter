@@ -98,127 +98,130 @@ function bc_find($root,$name,$bytes) {
     }
     return count($found)===1?$found[0]:null;
 }
+
+/** Map only for this synthetic witness, not a production resolver.
+ * The oracle is upload input bytes + independently discovered actual path.
+ * Never export path, URL, metadata values or third-party implementation.
+ */
+function bc_info_map($info,$url,$expected) {
+    if(!is_array($info)||!is_string($info['path']??null)||!is_string($info['url']??null))return 'NO_PAIR';
+    $path=rtrim($info['path'],'/');$root=rtrim($info['url'],'/');
+    if($info['url']===$url&&$path===$expected)return 'EXACT_FILE';
+    if(str_starts_with($url,$root.'/')){
+        $relative=rawurldecode(substr($url,strlen($root)+1));
+        if($path.'/'.$relative===$expected)return 'EXACT_ROOT';
+    }
+    return 'OTHER_PAIR';
+}
+function bc_meta_witness($form,$id,$url,$expected,$label) {
+    $row=['case'=>$label,'info'=>'UNAVAILABLE','raw_meta'=>'UNAVAILABLE','current_root'=>'UNAVAILABLE',
+        'without_entry'=>'UNAVAILABLE','physical_with_entry'=>'UNAVAILABLE','file_name_match'=>false];
+    try{
+        if(is_callable(['GF_Field_FileUpload','get_file_upload_path_info'])){
+            $info=GF_Field_FileUpload::get_file_upload_path_info($url,$id);
+            $row['info']=bc_info_map($info,$url,$expected);
+            $row['file_name_match']=is_array($info)&&($info['file_name']??null)===basename($expected);
+            $row['without_entry']=bc_info_map(GF_Field_FileUpload::get_file_upload_path_info($url),$url,$expected);
+        }
+        if(is_callable(['GF_Field_FileUpload','get_file_upload_path_meta_key_hash'])){
+            $key=GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+            $meta=maybe_unserialize(gform_get_meta($id,$key));
+            $row['raw_meta']=in_array($meta,[false,null,''],true)?'ABSENT':bc_info_map($meta,$url,$expected);
+        }
+        if(is_callable(['GF_Field_FileUpload','get_upload_root_info'])){
+            $row['current_root']=bc_info_map(GF_Field_FileUpload::get_upload_root_info($form),$url,$expected);
+        }
+        if(is_callable(['GFFormsModel','get_physical_file_path'])){
+            $method=new ReflectionMethod('GFFormsModel','get_physical_file_path');
+            if($method->getNumberOfParameters()>=2){
+                $physical=GFFormsModel::get_physical_file_path($url,$id);
+                $row['physical_with_entry']=is_string($physical)&&$physical===$expected?'EXACT':'OTHER';
+            }
+        }
+    }catch(Throwable $e){$row['api_error']=true;}
+    return $row;
+}
+function bc_meta_mu($mu,$maps) {
+    $mu_code="<?php\nif (get_bloginfo('name') === 'Synthetic BRC Lab' && home_url() === 'http://127.0.0.1:8080') {\n".
+        'add_filter("gform_upload_path", static function($info,$form) {$maps='.var_export($maps,true).'; return $maps[(int)$form]??$info;},10,2);'."\n}\n";
+    bc_need(file_put_contents($mu.'/gfbrc-batch-c-fixture.php',$mu_code)!==false,'fixture hook');
+}
 $lab=getenv('BRC_LAB_DIR');$wp=wp_upload_dir();
-update_option('gf_bulk_rename_options',['form_id'=>0,'counter_field_id'=>0]);
-update_option('gf_bulk_rename_per_form_rules',[]);
-$cases=[];
-$a=wp_upload_bits('bc-a.txt',null,"alpha\n");$b=wp_upload_bits('bc-b.txt',null,"bravo\n");
-bc_need(empty($a['error'])&&empty($b['error']),'WP fixtures');
-$source=[$a['file']=>"alpha\n",$b['file']=>"bravo\n"];
-$f=bc_form('synthetic controls');
-$cases[]=bc_case('LIST',$f,wp_json_encode([$a['url'],$b['url']]),['bc-a.txt'=>"alpha\n",'bc-b.txt'=>"bravo\n"],$source);
-$rid=bc_add($f,wp_json_encode([$a['url'],$a['url']]));
-$cases[]=['case'=>'REPEAT','entry_id'=>$rid]+bc_observe($f,$rid,['bc-a.txt'=>"alpha\n",'bc-a-'.$rid.'.txt'=>"alpha\n"],$source);
-$cases[]=bc_case('LEGACY_URL',bc_form('legacy',false),$a['url'],['bc-a.txt'=>"alpha\n"],$source);
-$cases[]=bc_case('EMPTY_ARRAY',$f,'[]',[]);
-$cases[]=bc_case('EMPTY_OBJECT',$f,'{}',[]);
-$cases[]=bc_case('NUMERIC_OBJECT',$f,wp_json_encode((object)[$a['url'],$b['url']]),[]);
-$cases[]=bc_case('DUPLICATE_KEY',$f,'{"0":'.wp_json_encode($a['url']).',"0":'.wp_json_encode($b['url']).'}',[]);
-$cases[]=bc_case('NAMED_OBJECT',$f,wp_json_encode(['name'=>$a['url']]),[]);
-$cases[]=bc_case('MIXED_INVALID',$f,wp_json_encode([$a['url'],(object)[]]),[],$source);
-$cases[]=bc_case('FOREIGN_HOST',$f,'http://invalid.example/bc-a.txt',[]);
-$cases[]=bc_case('TRAVERSAL',$f,rtrim($wp['baseurl'],'/').'/../bc-a.txt',[]);
-$outside=$lab.'/bc-outside.txt';file_put_contents($outside,'outside');
-$link=$wp['basedir'].'/bc-escape.txt';bc_need(symlink($outside,$link),'symlink control');
-$cases[]=bc_case('SYMLINK_ESCAPE',$f,rtrim($wp['baseurl'],'/').'/bc-escape.txt',[],[$outside=>'outside']);
-unlink($link);
-// Actual GF REST multipart submission. Never replace failed host generation
-// with GFAPI::add_entry and call that host-generated evidence.
-$default=bc_form('native default');
-$separate=bc_form('native custom separate');
-$overlap=bc_form('native custom overlap');
-$single=bc_form('native single',false);
+if(getenv('BRC_C_META_CHILD')==='1'){
+    // Fresh PHP process after changing the trusted synthetic upload mapping.
+    $f=json_decode(file_get_contents($lab.'/bc-meta-private.json'),true,512,JSON_THROW_ON_ERROR);
+    $row=bc_meta_witness($f['form'],$f['id'],$f['url'],$f['old'],'HISTORICAL');
+    $root=is_callable(['GF_Field_FileUpload','get_upload_root_info'])?GF_Field_FileUpload::get_upload_root_info($f['form']):null;
+    $row['new_root_matches']=bc_info_map($root,$f['url'],$f['new'])==='EXACT_ROOT';
+    $filtered=apply_filters('gform_upload_path',['path'=>$wp['basedir'],'url'=>$wp['baseurl']],$f['form']);
+    $row['new_filter_matches']=bc_info_map($filtered,$f['url'],$f['new'])==='EXACT_ROOT';
+    $row['entry_unchanged']=(GFAPI::get_entry($f['id'])['1']??null)===$f['raw'];
+    $row['old_present']=is_file($f['old'])&&hash_file('sha256',$f['old'])===$f['sha'];
+    $row['decoy_present']=is_file($f['new'])&&file_get_contents($f['new'])==='DECOY';
+    bc_need(file_put_contents($lab.'/bc-meta-child-result.json',wp_json_encode($row))!==false,'child evidence');
+    return;
+}
+function bc_child($lab,$fixture,$label){
+    bc_need(file_put_contents($lab.'/bc-meta-private.json',wp_json_encode($fixture))!==false,'private fixture');
+    $out=$lab.'/bc-meta-child-result.json';if(is_file($out))unlink($out);
+    $cmd=[PHP_BINARY,getenv('BRC_WP_CLI'),'--path='.getenv('BRC_WP_PATH'),'--user=bootstrap_admin','--quiet','eval-file',__FILE__];
+    $env=getenv();$env['BRC_C_META_CHILD']='1';
+    $proc=proc_open($cmd,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,$env);
+    bc_need(is_resource($proc),'fresh child');
+    fclose($pipes[0]);stream_get_contents($pipes[1]);fclose($pipes[1]);stream_get_contents($pipes[2]);fclose($pipes[2]);
+    bc_need(proc_close($proc)===0&&is_file($out),'fresh child result');
+    $row=json_decode(file_get_contents($out),true,512,JSON_THROW_ON_ERROR);$row['case']=$label;return $row;
+}
+$forms=['DEFAULT'=>bc_form('metadata default'),'SEPARATE'=>bc_form('metadata separate'),
+    'OVERLAP'=>bc_form('metadata overlap'),'LEGACY'=>bc_form('metadata legacy',false)];
 $maps=[
-    $separate=>['path'=>$lab.'/bc-custom-separate','url'=>home_url('/bc-custom-separate')],
-    $overlap=>['path'=>$lab.'/bc-custom-overlap','url'=>rtrim($wp['baseurl'],'/').'/bc-mapped']
+    $forms['SEPARATE']=>['path'=>$lab.'/bc-meta-separate','url'=>home_url('/bc-meta-separate')],
+    $forms['OVERLAP']=>['path'=>$lab.'/bc-meta-overlap','url'=>rtrim($wp['baseurl'],'/').'/bc-meta-overlap']
 ];
-foreach($maps as $map)bc_need(wp_mkdir_p($map['path']),'configured custom directory');
-$mu=WPMU_PLUGIN_DIR;bc_need(wp_mkdir_p($mu),'mu directory');
-$mu_code="<?php\nif (get_bloginfo('name') === 'Synthetic BRC Lab' && home_url() === 'http://127.0.0.1:8080') {\n".
-    'add_filter("gform_upload_path", static function($info,$form) {$maps='.var_export($maps,true).'; return $maps[(int)$form]??$info;},10,2);'."\n}\n";
-bc_need(file_put_contents($mu.'/gfbrc-batch-c-fixture.php',$mu_code)!==false,'fixture hook');
+foreach($maps as $m)bc_need(wp_mkdir_p($m['path']),'custom directory');
+$mu=WPMU_PLUGIN_DIR;bc_need(wp_mkdir_p($mu),'mu directory');bc_meta_mu($mu,$maps);
 add_filter('gform_upload_path',static fn($info,$form)=>$maps[(int)$form]??$info,10,2);
 update_option('gravityformsaddon_gravityformswebapi_settings',['enabled'=>'1']);
-foreach(['HOST_DEFAULT'=>$default,'HOST_SEPARATE'=>$separate,'HOST_OVERLAP'=>$overlap,'HOST_SINGLE'=>$single] as $label=>$form){
-    $multi=$form!==$single;
-    $dir=$lab.'/bc-input-'.$form;bc_need(wp_mkdir_p($dir),'inputs directory');
-    $expected=['bc-host-'.$form.'-a.txt'=>"host-a-$form\n"];
-    if($multi)$expected['bc-host-'.$form.'-b.txt']="host-b-$form\n";
-    $paths=[];foreach($expected as $name=>$bytes){$p=$dir.'/'.$name;file_put_contents($p,$bytes);$paths[]=$p;}
-    $http=bc_submit($form,$paths,$multi);
-    $row=['case'=>$label,'http'=>$http['status'],'submitted'=>$http['valid'],'observed'=>'HOST_SETUP_NOT_PROVEN'];
-    if($http['valid']){
+$cases=[];$historical=null;
+foreach($forms as $label=>$form){
+    $name='bc-native-'.$form.'.txt';$bytes="host-meta-$form\n";
+    $input=$lab.'/bc-meta-input-'.$form;bc_need(wp_mkdir_p($input),'input directory');
+    $p=$input.'/'.$name;file_put_contents($p,$bytes);
+    $submit=bc_submit($form,[$p],$label!=='LEGACY');
+    $row=['case'=>$label,'submitted'=>$submit['valid'],'host_exact'=>false];
+    if($submit['valid']){
         $total=0;$entries=GFAPI::get_entries($form,['status'=>'active'],null,['offset'=>0,'page_size'=>5],$total);
         if(is_array($entries)&&count($entries)===1&&(int)$total===1){
-            $entry=$entries[0];$raw=$entry['1']??null;$id=(int)$entry['id'];
-            $field=GFAPI::get_field($form,1);
-            $decoded=is_string($raw)?json_decode($raw):null;
-            $row['shape']=is_array($decoded)?'JSON_ARRAY':(is_string($raw)&&str_starts_with($raw,'http')?'URL':'OTHER');
-            $urls=is_object($field)&&is_callable([$field,'to_array'])?$field->to_array($raw):null;
-            $row['host_occurrences']=is_array($urls)?count($urls):0;
-            $row['entry_id']=$id;$disk=[];
-            $root=$maps[$form]['path']??$wp['basedir'];
-            foreach($expected as $name=>$bytes){$p=bc_find($root,$name,$bytes);if($p!==null)$disk[$p]=$bytes;}
-            $row['host_bytes_match']=count($disk)===count($expected);
-            $row['configured_root_match']=!isset($maps[$form])||rtrim((string)GFFormsModel::get_upload_path($form),'/')===rtrim($maps[$form]['path'],'/');
-            if($row['host_bytes_match']&&$row['host_occurrences']===count($expected)){
-                unset($row['observed']);$row+=bc_observe($form,$id,$expected,$disk);
-                // The physical file discovered from the upload input is the oracle.
-                // Compare native methods without adopting their return as trust.
-                $native=['case'=>'API_'.substr($label,5),'physical'=>'UNAVAILABLE','upload_path'=>'UNAVAILABLE','upload_url'=>'UNAVAILABLE'];
-                $actual_url=$urls[0];$name=basename(parse_url($actual_url,PHP_URL_PATH));
-                $actual_file=bc_find($root,$name,$expected[$name]??'');
-                try {
-                    if(is_callable(['GFFormsModel','get_physical_file_path'])){
-                        $p=GFFormsModel::get_physical_file_path($actual_url);
-                        $native['physical']=is_string($p)&&realpath($p)===$actual_file?'EXACT':'OTHER';
-                    }
-                } catch(Throwable $e){$native['physical']='THREW';}
-                try {
-                    if(is_callable(['GFFormsModel','get_file_upload_path'])){
-                        $target=GFFormsModel::get_file_upload_path($form,$name);
-                        if(is_array($target)){
-                            $p=$target['path']??null;$u=$target['url']??null;
-                            $native['upload_path']=is_string($p)&&realpath($p)===$actual_file?'FILE':(is_string($p)&&realpath(rtrim($p,'/').'/'.$name)===$actual_file?'DIR':'OTHER');
-                            $native['upload_url']=$u===$actual_url?'FILE':(is_string($u)&&rtrim($u,'/').'/'.$name===$actual_url?'DIR':'OTHER');
-                        }
-                    }
-                }catch(Throwable $e){$native['upload_path']='THREW';$native['upload_url']='THREW';}
-                $cases[]=$native;
-                if($label==='HOST_OVERLAP'){
-                    $decoys=[];
-                    foreach($urls as $url){
-                        $relative=substr(parse_url($url,PHP_URL_PATH),strlen(rtrim(parse_url($wp['baseurl'],PHP_URL_PATH),'/'))+1);
-                        bc_need(str_starts_with($relative,'bc-mapped/'),'decoy root');
-                        $p=$wp['basedir'].'/'.$relative;bc_need(wp_mkdir_p(dirname($p)),'decoy directory');
-                        bc_need(!file_exists($p),'decoy must be new');
-                        file_put_contents($p,'DECOY '.basename($p));$decoys[$p]='DECOY '.basename($p);
-                    }
-                    $decoy=bc_observe($form,$id,$expected,$disk+$decoys);
-                    $ob=\GFBulkRename\New_Identity_Crosscheck::observe($form,[['id'=>$id,'status'=>'active']],[],[]);
-                    $before=\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob);
-                    $classification='UNAVAILABLE';
-                    try{$plan=Flat::plan($form,[$id]);$after=\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob);
-                        $d=\GFBulkRename\New_Identity_Crosscheck::evaluate($ob,[$id],$plan,$before,$after,\GFBulkRename\New_Identity_Crosscheck::stable_entries($form,$ob));
-                        $classification=$d['classification'];
-                    }catch(Throwable $e){}
-                    $cases[]=['case'=>'HOST_DECOY','observed'=>$decoy['observed'],'diagnostic'=>$classification,'sources_unchanged'=>$decoy['sources_unchanged']];
-                    foreach($decoys as $p=>$_)unlink($p);
+            $entry=$entries[0];$id=(int)$entry['id'];$raw=$entry['1']??null;
+            $field=GFAPI::get_field($form,1);$urls=$field->to_array($raw);
+            $root=$maps[$form]['path']??$wp['basedir'];$actual=bc_find($root,$name,$bytes);
+            $row['host_exact']=is_string($actual)&&is_array($urls)&&count($urls)===1;
+            if($row['host_exact']){
+                $row+=bc_meta_witness($form,$id,$urls[0],$actual,$label);
+                if($label==='OVERLAP'){
+                    $relative=substr($urls[0],strlen(rtrim($maps[$form]['url'],'/'))+1);
+                    bc_need($relative!==''&&!str_contains($relative,'..'),'historical relative');
+                    $new_root=$lab.'/bc-meta-remapped';$new=$new_root.'/'.rawurldecode($relative);
+                    bc_need(wp_mkdir_p(dirname($new)),'remapped directory');
+                    file_put_contents($new,'DECOY');
+                    $historical=['form'=>$form,'id'=>$id,'url'=>$urls[0],'old'=>$actual,'new'=>$new,'raw'=>$raw,'sha'=>hash('sha256',$bytes)];
+                    $changed=$maps;$changed[$form]['path']=$new_root;
                 }
             }
         }
     }
     $cases[]=$row;
 }
-// Keep only decisive bounded evidence; the independent source/ZIP checks still run.
-foreach($cases as &$row){
-    unset($row['entry_id'],$row['http'],$row['configured_root_match'],$row['shape']);
-    if(isset($row['names_match'],$row['hashes_match'],$row['bytes_match'])){
-        $row['exact_members']=$row['names_match']&&$row['hashes_match']&&$row['bytes_match'];
-        unset($row['names_match'],$row['hashes_match'],$row['bytes_match']);
-    }
+if($historical!==null){
+    bc_meta_mu($mu,$changed);
+    $cases[]=bc_child($lab,$historical,'HISTORICAL_REMAP');
+    // Simulate unavailable original in a disposable fixture, never real data.
+    $old=$historical['old'];$held=$old.'.bc-held';bc_need(rename($old,$held),'hold original');
+    try{$cases[]=bc_child($lab,$historical,'HISTORICAL_MISSING');}
+    finally{bc_need(rename($held,$old),'restore original');}
+    $cases[]=['case'=>'RESTORED','host_exact'=>hash_file('sha256',$old)===$historical['sha']];
+    bc_meta_mu($mu,$maps);
 }
-unset($row);
-$report=['scenario'=>'batch-c-parser-native-path','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
+$report=['scenario'=>'batch-c-native-entry-path','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
 $payload=wp_json_encode($report);bc_need(strlen($payload)<=4096,'bounded report size');
 bc_need(file_put_contents($lab.'/focused-result.json',$payload)!==false,'report write');
