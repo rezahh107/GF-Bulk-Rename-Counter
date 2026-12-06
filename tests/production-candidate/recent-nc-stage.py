@@ -157,7 +157,7 @@ def nc02_witness(report, bad_receipt, good_receipt, bad_result, good_result,
     keys=['control','head','tree','run','attempt','status','evidence_class','form','source_before_sha256','source_mutated_sha256','restored_sha256','expected_sha256','source_restored','full_count','bad_count','plan_observations','bad_phase_complete','target_package_sha256','installed_file_count']
     fields_required(report,keys)
     require(report['control']=='NC02' and report['status']=='PASS' and report['evidence_class']=='AUTHENTIC_INTEGRATED','NC02_RESULT_NOT_PASS')
-    require(report.get('source_git_blob')=='b692c61e682ef973229f7034287ba82bf978ccec' and report['source_before_sha256']==identity.get('production_recent_sha256'),'NC02_SOURCE_BLOB_MISMATCH')
+    require(report.get('source_git_blob')=='87f3713a255dfb4b5ddd00319e89aab284375728' and report['source_before_sha256']==identity.get('production_recent_sha256'),'NC02_SOURCE_BLOB_MISMATCH')
     require(report['source_restored'] is True and report['bad_phase_complete'] is True and report['source_before_sha256']==report['restored_sha256']!=report['source_mutated_sha256'],'NC02_RESTORATION_MISMATCH')
     require(report['expected_sha256']==fixture_meta['sha256'],'NC02_FIXTURE_MISMATCH')
     require(re.fullmatch(r'11\.4\.8(?:[-+.a-zA-Z0-9]{0,80})',report.get('db_version','')) is not None,'NC02_DB_IDENTITY_MISSING')
@@ -291,7 +291,7 @@ def old_event_head(r,key,event_head):
 # Values are schema-specific; no response bodies, headers, cookie or nonce values.
 HOST_CASE='unauthenticated ZIP'
 HOST_ORIGIN='HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER'
-HOST_PREDICATES={'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd','origin':HOST_ORIGIN,'default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','observation_stage':'HOST_RESPONSE_OBSERVED','playwright_version':'1.55.0'}
+HOST_PREDICATES={'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'f4309b4a02689599d64b4f9e3575d93302e9c8d3','origin':HOST_ORIGIN,'default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','observation_stage':'HOST_RESPONSE_OBSERVED','playwright_version':'1.55.0'}
 HR_MARKERS=['PASS_HR_N01_HTTP500_REJECTED','PASS_HR_N02_UNAUTHORIZED_DELIVERY_REJECTED','PASS_HR_N03_MISMATCHED_EVIDENCE_REJECTED','PASS_HR_N04_ARBITRARY_4XX_REJECTED','PASS_HR_N05_HOST_PRODUCT_DISTINCT','PASS_HR_COMPONENT_CONDITIONAL_ACTIVATION']
 HOST_ID_KEYS={'repo','event','pr','head','tree','run','attempt','case_id'}
 HOST_FILES=('host-preflight.json','host-activation.json','host-browser.json','recent-rejection-unauthenticated_ZIP.json')
@@ -478,7 +478,7 @@ def provider_identity():
     event=os.environ.get('GITHUB_EVENT_NAME'); event_head=os.environ.get('GITHUB_SHA','')
     require(event in ('pull_request','workflow_dispatch') and HEX40.fullmatch(event_head) and os.environ.get('GITHUB_WORKFLOW')=='Native WordPress ZIP qualification' and os.environ.get('GITHUB_JOB')=='authentic-zip' and os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('RUNNER_ARCH')=='X64','CI_PROVIDER_IDENTITY_MISMATCH')
     recent_path='includes/class-recent_download.php'
-    require(subprocess.check_output(['git','rev-parse','HEAD:'+recent_path],text=True).strip()=='b692c61e682ef973229f7034287ba82bf978ccec','NC02_SOURCE_BLOB_MISMATCH')
+    require(subprocess.check_output(['git','rev-parse','HEAD:'+recent_path],text=True).strip()=='87f3713a255dfb4b5ddd00319e89aab284375728','NC02_SOURCE_BLOB_MISMATCH')
     identity['production_recent_sha256']=sha(subprocess.check_output(['git','show','HEAD:'+recent_path]))
     identity.update(repository=REPOSITORY,base=BASE,accepted_a02=ANCESTOR,event=event,event_head=event_head,workflow='Native WordPress ZIP qualification',job='authentic-zip',runner_os='Linux',runner_arch='X64')
     event_record=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
@@ -553,7 +553,7 @@ def stage_evidence(identity,outcomes):
     def nc02(r):
         d=safe_fields(r,['control','head','tree','run','attempt','status','evidence_class','form','source_before_sha256','source_mutated_sha256','restored_sha256','expected_sha256','source_restored','full_count','bad_count','plan_observations','bad_phase_complete','target_package_sha256','installed_file_count','nc08_instrumentation_sha256'])
         if 'source_git_blob' in r:
-            require(r['source_git_blob']=='b692c61e682ef973229f7034287ba82bf978ccec','NC02_SOURCE_BLOB_MISMATCH'); d['source_git_blob']=r['source_git_blob']
+            require(r['source_git_blob']=='87f3713a255dfb4b5ddd00319e89aab284375728','NC02_SOURCE_BLOB_MISMATCH'); d['source_git_blob']=r['source_git_blob']
         if 'db_version' in r:
             require(isinstance(r['db_version'],str) and re.fullmatch(r'11\.4\.8(?:[-+.a-zA-Z0-9]{0,80})',r['db_version']),'INVALID_DB_VERSION')
             d['db_version']=r['db_version']

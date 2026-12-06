@@ -368,11 +368,20 @@ final class Flat_Zip_Download {
         wp_die(esc_html($message), esc_html__('Flat ZIP download not available', 'gf-bulk-rename-counter'), ['response' => $status]);
     }
 
-    private static function upload_source(string $url, int $form_id): string {
-        // Use GF's configured upload root (including gform_upload_path) and the
-        // WP media root. Never resolve other hosts, stream wrappers or traversal.
+    private static function upload_source(string $url, int $form_id, int $entry_id): string {
+        // The current host-configured GF mapping wins over overlapping WP roots.
+        // Entry metadata can veto a mapping, but cannot authorize a new root.
         $wp = wp_upload_dir();
-        $roots = [[(string)$wp['baseurl'], (string)$wp['basedir']]];
+        $roots = [];
+        if (is_callable(['\GF_Field_FileUpload', 'get_upload_root_info'])) {
+            $configured = \GF_Field_FileUpload::get_upload_root_info($form_id);
+            if (!is_array($configured) || !is_string($configured['url'] ?? null) ||
+                !is_string($configured['path'] ?? null) || $configured['path'] === '') {
+                throw new RuntimeException(__('File URL outside configured upload directories', 'gf-bulk-rename-counter'));
+            }
+            $roots[] = [$configured['url'], $configured['path']];
+        }
+        $roots[] = [(string)$wp['baseurl'], (string)$wp['basedir']];
         $gf_url = \GFFormsModel::get_upload_url($form_id);
         $gf_path = \GFFormsModel::get_upload_path($form_id);
         if (is_string($gf_url) && is_string($gf_path)) { $roots[] = [$gf_url, $gf_path]; }
@@ -382,6 +391,15 @@ final class Flat_Zip_Download {
         if (!is_array($u) || !in_array(strtolower($u['scheme'] ?? ''), ['http','https'], true) ||
             !empty($u['user']) || !empty($u['pass']) || !empty($u['query']) || !empty($u['fragment'])) {
             throw new RuntimeException(__('Unsupported file URL', 'gf-bulk-rename-counter'));
+        }
+        $stored = false;
+        if (is_callable(['\GF_Field_FileUpload', 'get_file_upload_path_meta_key_hash'])) {
+            $key = \GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+            global $_gform_lead_meta;
+            if (is_array($_gform_lead_meta)) {
+                unset($_gform_lead_meta[get_current_blog_id() . '_' . $entry_id . '_' . $key]);
+            }
+            $stored = maybe_unserialize(gform_get_meta($entry_id, $key));
         }
         foreach ($roots as [$baseurl, $basedir]) {
             $base = wp_parse_url($baseurl);
@@ -395,6 +413,19 @@ final class Flat_Zip_Download {
             $segments = explode('/', $relative);
             if ($relative === '' || in_array('..', $segments, true) || in_array('.', $segments, true) ||
                 in_array('', $segments, true)) { throw new RuntimeException(__('Invalid file path', 'gf-bulk-rename-counter')); }
+            // Never open a metadata-supplied path. Require its lexical mapping to
+            // agree with the selected configured root before opening that root.
+            if (!in_array($stored, [false, null, ''], true)) {
+                $saved_url = is_array($stored) ? ($stored['url'] ?? null) : null;
+                $saved_path = is_array($stored) ? ($stored['path'] ?? null) : null;
+                $saved_prefix = is_string($saved_url) ? rtrim(rawurldecode($saved_url), '/') . '/' : '';
+                if (!is_string($saved_path) || $saved_prefix === '' ||
+                    !str_starts_with($decoded_url, $saved_prefix) ||
+                    wp_normalize_path(rtrim($saved_path, '/\\') . '/' . substr($decoded_url, strlen($saved_prefix))) !==
+                    wp_normalize_path(rtrim($basedir, '/\\') . '/' . $relative)) {
+                    throw new RuntimeException(__('File URL outside configured upload directories', 'gf-bulk-rename-counter'));
+                }
+            }
             $root = realpath($basedir);
             $file = $root ? realpath($root . '/' . $relative) : false;
             if (!$root || !$file || !str_starts_with($file, $root . DIRECTORY_SEPARATOR) ||
@@ -476,11 +507,12 @@ final class Flat_Zip_Download {
             $seen_urls = [];
             foreach ($fields as $field_id) {
                 $raw = $entry[$field_id] ?? '';
-                if ($admit_source !== null && !is_string($raw)) {
+                if (!is_string($raw)) {
                     throw new RuntimeException(__('Invalid stored upload reference', 'gf-bulk-rename-counter'));
                 }
-                if (!is_string($raw) || $raw === '') { continue; }
-                $decoded = json_decode($raw, true);
+                if ($raw === '') { continue; }
+                // Preserve the distinction between a JSON list and a JSON object.
+                $decoded = json_decode($raw);
                 if (json_last_error() !== JSON_ERROR_NONE) { $decoded = [$raw]; }
                 if (!is_array($decoded) || array_values($decoded) !== $decoded) {
                     throw new RuntimeException(__('Invalid stored multi-file data', 'gf-bulk-rename-counter'));
@@ -491,7 +523,7 @@ final class Flat_Zip_Download {
                     }
                     $seen_urls[$url] = true;
                     if (isset($deleted_set[$url])) { continue; }
-                    $path = self::upload_source($url, $form_id);
+                    $path = self::upload_source($url, $form_id, (int)$entry_id);
                     $base = sanitize_file_name(wp_basename($path));
                     if ($rule !== null && in_array($rule['method'], ['single', 'composite'], true)) {
                         $base = Naming_Strategy::candidate($rule, $entry, $path);
@@ -567,12 +599,34 @@ final class Flat_Zip_Download {
         return $plan;
     }
 
-    public static function write_verified_zip(array $plan): string {
+    /** Refresh only the default WordPress request-local option cache.
+     * Persistent object-cache coherence is not established by this repair.
+     */
+    public static function refresh_naming_options(): void {
+        if (!wp_using_ext_object_cache()) {
+            wp_cache_delete('alloptions', 'options');
+            wp_cache_delete('notoptions', 'options');
+            wp_cache_delete('gf_bulk_rename_options', 'options');
+            wp_cache_delete(Form_Naming_Rules::OPTION_NAME, 'options');
+        }
+    }
+
+    /** Disarm the request's cleanup before unlinking its own temporary file. */
+    public static function release_owned_zip(?string &$temp): void {
+        $path = $temp;
+        $temp = null;
+        if ($path !== null && !@unlink($path) && file_exists($path)) {
+            error_log('GFBRC temporary ZIP cleanup failed');
+        }
+    }
+
+    public static function write_verified_zip(array $plan, ?string &$owned_temp = null): string {
         if (!class_exists('ZipArchive')) { throw new RuntimeException(__('ZIP support unavailable', 'gf-bulk-rename-counter')); }
         $temp = wp_tempnam('gfbrc-independent-flat.zip');
         if (!$temp) { throw new RuntimeException(__('Temporary ZIP unavailable', 'gf-bulk-rename-counter')); }
-        $zip = new ZipArchive();
+        $owned_temp = $temp;
         try {
+            $zip = new ZipArchive();
             if ($zip->open($temp, ZipArchive::OVERWRITE) !== true) {
                 throw new RuntimeException(__('ZIP open failed', 'gf-bulk-rename-counter'));
             }
@@ -597,7 +651,7 @@ final class Flat_Zip_Download {
             self::verify_closed_zip($temp, $plan);
             return $temp;
         } catch (Throwable $e) {
-            @unlink($temp);
+            self::release_owned_zip($owned_temp);
             throw $e;
         }
     }
@@ -791,9 +845,13 @@ final class Flat_Zip_Download {
             $ids = array_values($ids);
         }
         $temp = null;
+        // A client disconnect may terminate PHP before finally runs.
+        register_shutdown_function(static function () use (&$temp): void {
+            self::release_owned_zip($temp);
+        });
         try {
             $plan = $all_plan ?? self::plan($form_id, $ids);
-            $temp = self::write_verified_zip($plan);
+            $temp = self::write_verified_zip($plan, $temp);
             if ($mode === 'all_form') {
                 All_Download::assert_manifest($form_id, $ids, $plan);
             } elseif ($mode === 'recent_n') {
@@ -828,7 +886,7 @@ final class Flat_Zip_Download {
             header('Content-Disposition: attachment; filename="' . $prefix . $form_id .
                 '-' . count($ids) . '-entries-' . count($plan) . '-files.zip"');
             header('Content-Length: ' . $size);
-            while (!feof($f)) {
+            while (!feof($f) && !connection_aborted()) {
                 $bytes = fread($f, 65536);
                 if ($bytes === false) { fclose($f); throw new RuntimeException(__('ZIP response read failed', 'gf-bulk-rename-counter')); }
                 echo $bytes;
@@ -837,12 +895,12 @@ final class Flat_Zip_Download {
         } catch (Throwable $e) {
             if (!$temp || !headers_sent()) {
                 // wp_die() exits the process, so clean up BEFORE invoking it.
-                if ($temp && is_file($temp)) { @unlink($temp); }
+                self::release_owned_zip($temp);
                 self::fail(sprintf(__('Cannot prepare flat ZIP: %s', 'gf-bulk-rename-counter'), $e->getMessage()), 422);
             }
             error_log('GFBRC flat ZIP stream error: ' . $e->getMessage());
         } finally {
-            if ($temp && is_file($temp)) { @unlink($temp); }
+            self::release_owned_zip($temp);
         }
         exit;
     }

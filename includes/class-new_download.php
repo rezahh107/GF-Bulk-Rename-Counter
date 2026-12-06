@@ -545,6 +545,9 @@ final class New_Download {
 
     public static function download(): void {
         $tmp = null;
+        register_shutdown_function(static function () use (&$tmp): void {
+            Flat_Zip_Download::release_owned_zip($tmp);
+        });
         try {
             $form = self::check();
             $id = self::operation_id();
@@ -560,7 +563,7 @@ final class New_Download {
                 !hash_equals($op['fingerprint'], self::fingerprint($plan))) {
                 throw new RuntimeException(__('Files changed since NEW selection; prepare a fresh operation', 'gf-bulk-rename-counter'));
             }
-            $tmp = Flat_Zip_Download::write_verified_zip($plan);
+            $tmp = Flat_Zip_Download::write_verified_zip($plan, $tmp);
             $bytes = filesize($tmp);
             $sha = hash_file('sha256', $tmp);
             if (!is_int($bytes) || $bytes <= 0 || $bytes > self::MAX_ZIP_BYTES ||
@@ -587,16 +590,16 @@ final class New_Download {
             header('X-GFBRC-ZIP-SHA256: ' . $sha);
             header('Content-Length: ' . $bytes);
             try {
-                while (!feof($handle)) {
+                while (!feof($handle) && !connection_aborted()) {
                     $chunk = fread($handle, 65536);
                     if ($chunk === false) { throw new RuntimeException(__('NEW ZIP stream failed', 'gf-bulk-rename-counter')); }
                     echo $chunk;
                 }
             } finally { fclose($handle); }
-            @unlink($tmp);
+            Flat_Zip_Download::release_owned_zip($tmp);
             exit;
         } catch (Throwable $e) {
-            if ($tmp && is_file($tmp)) { @unlink($tmp); }
+            Flat_Zip_Download::release_owned_zip($tmp);
             if (headers_sent()) {
                 error_log('GFBRC NEW response interrupted: ' . $e->getMessage());
                 exit;

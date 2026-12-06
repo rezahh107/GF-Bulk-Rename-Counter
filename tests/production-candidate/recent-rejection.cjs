@@ -182,7 +182,7 @@ function requireRejection(...args){
   const result=classify(...args);assert.equal(result.ok,true,JSON.stringify(result));return result;
 }
 // Fixed before the run, independently supported by WP 6.8.3 admin-post.php:47.
-const EXPECTED_HOST=Object.freeze({wordpress:'6.8.3',php:'8.2.35',action:'gfbrc_flat_zip_download',request_path:'/wp-admin/admin-post.php',method:'POST',anonymous:true,authenticated_handler:true,nopriv_handler:false,host_blob:'f880c41ac26a0cb35f28c9a1362eb5109886cf5a',die_handler_blob:'ac5650ec5df3c9c17d674d18a1effdf4154ada88',product_blob:'d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd',origin:'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER',default_handler:true,actual_status:400,response_type:'HTML',response_reason:'WP_DEFAULT_EMPTY_DIE',delivery:'NO_PROTECTED_CONTENT',observation_stage:'HOST_RESPONSE_OBSERVED',playwright_version:'1.55.0'});
+const EXPECTED_HOST=Object.freeze({wordpress:'6.8.3',php:'8.2.35',action:'gfbrc_flat_zip_download',request_path:'/wp-admin/admin-post.php',method:'POST',anonymous:true,authenticated_handler:true,nopriv_handler:false,host_blob:'f880c41ac26a0cb35f28c9a1362eb5109886cf5a',die_handler_blob:'ac5650ec5df3c9c17d674d18a1effdf4154ada88',product_blob:'f4309b4a02689599d64b4f9e3575d93302e9c8d3',origin:'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER',default_handler:true,actual_status:400,response_type:'HTML',response_reason:'WP_DEFAULT_EMPTY_DIE',delivery:'NO_PROTECTED_CONTENT',observation_stage:'HOST_RESPONSE_OBSERVED',playwright_version:'1.55.0'});
 const result=(ok,kind)=>({ok,kind,expected_status:400,expected_origin:EXPECTED_HOST.origin});
 function sameIdentity(r,id){return r && id && Object.keys(id).length===7 && ['repo','event','pr','head','tree','run','attempt'].every(k=>r[k]===id[k]) && id.repo==='rezahh107/GF-Bulk-Rename-Counter' && ((id.event==='pull_request' && Number.isSafeInteger(id.pr) && id.pr>0)||(id.event==='workflow_dispatch' && id.pr===null)) && /^[a-f0-9]{40}$/.test(id.head) && /^[a-f0-9]{40}$/.test(id.tree) && /^[1-9][0-9]*$/.test(id.run) && /^[1-9][0-9]*$/.test(id.attempt);}
 function hostGate(r,id,phase){
@@ -205,7 +205,7 @@ module.exports = {contracts, classify, requireRejection, hostGate, activationVal
 // Fixed from Recent_Download::request/prepare and the shipped fa_IR MO, not a
 // captured response. Exact JSON prevents an error-looking body from masking data.
 const NC08_MESSAGES = Object.freeze({en_US:'Invalid Recent N request', fa_IR:'درخواست دانلود ورودی‌های اخیر معتبر نیست.'});
-const NC08_PRODUCT = 'b692c61e682ef973229f7034287ba82bf978ccec';
+const NC08_PRODUCT = '87f3713a255dfb4b5ddd00319e89aab284375728';
 const NC08_ROUTE = '/wp-admin/admin-ajax.php';
 const NC08_ACTION = 'gfbrc_recent_prepare';
 const NC08_PRODUCER = 'nc08-playwright-http-observer';
