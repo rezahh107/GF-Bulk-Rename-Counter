@@ -158,6 +158,10 @@ if(getenv('BRC_C_META_CHILD')==='1'){
     $row['entry_unchanged']=(GFAPI::get_entry($f['id'])['1']??null)===$f['raw'];
     $row['old_present']=is_file($f['old'])&&hash_file('sha256',$f['old'])===$f['sha'];
     $row['decoy_present']=is_file($f['new'])&&file_get_contents($f['new'])==='DECOY';
+    $row['planner']=bc_observe($f['form'],$f['id'],[basename($f['old'])=>''])['observed'];
+    $ob=\GFBulkRename\New_Identity_Crosscheck::observe($f['form'],[['id'=>$f['id'],'status'=>'active']],[],[]);
+    $samples=\GFBulkRename\New_Identity_Crosscheck::sample_sources($f['form'],$ob);
+    $row['observer_unknown']=count($samples)===1&&$samples[0]===null;
     bc_need(file_put_contents($lab.'/bc-meta-child-result.json',wp_json_encode($row))!==false,'child evidence');
     return;
 }
@@ -247,6 +251,14 @@ foreach($forms as $label=>$form){
             }
         }
     }
+    if($row['host_exact']){
+        $ob=\GFBulkRename\New_Identity_Crosscheck::observe($form,[['id'=>$id,'status'=>'active']],[],[]);
+        $samples=\GFBulkRename\New_Identity_Crosscheck::sample_sources($form,$ob);
+        $row['observer_exact']=count($samples)===1&&($samples[0]['sha256']??null)===hash('sha256',$bytes);
+        $row['expected_behavior']=in_array($label,['DEFAULT','SEPARATE','OVERLAP','LEGACY'],true)
+            ? ($row['planner']==='EXACT_ZIP'&&$row['observer_exact'])
+            : ($row['planner']==='REJECTED'&&!$row['observer_exact']);
+    }
     $cases[]=$row;
 }
 if($historical!==null){
@@ -263,7 +275,12 @@ if($historical!==null){
  } catch(Throwable $e) {
     $cases[]=['case'=>'HARNESS_ERROR','stage'=>$stage];throw $e;
  } finally {
-    $report=['scenario'=>'batch-c-valid-config-discriminator','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
+    $report=['scenario'=>'batch-c-bounded-current-root-repair','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$cases];
+    // Retain outcome-bearing bounded fields, not verbose host API diagnostics.
+    foreach($report['cases'] as &$case){
+        foreach(['raw_meta','without_entry','current_root','physical_with_entry','configured_pair','upload_target','disk_shape','file_name_match','info','new_filter_matches','new_root_matches'] as $k)unset($case[$k]);
+    }
+    unset($case);
     $payload=wp_json_encode($report);bc_need(strlen($payload)<=4096,'bounded report size');
     bc_need(file_put_contents($lab.'/focused-result.json',$payload)!==false,'report write');
  }
