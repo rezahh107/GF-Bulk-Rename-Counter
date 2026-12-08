@@ -11,7 +11,7 @@ const ACTION = 'gfbrc_flat_zip_download';
 const ROUTE = '/wp-admin/admin-post.php';
 const REPO = 'rezahh107/GF-Bulk-Rename-Counter';
 const HOST_BLOB = 'f880c41ac26a0cb35f28c9a1362eb5109886cf5a';
-const PRODUCT_BLOB = '41e902da70aca48731fcf16b364385f5adcebc03';
+const PRODUCT_BLOB = '79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a';
 // Bind the evidence to the actual authorized formal event, not historical PR 56.
 function eventIdentity(env,event,head) {
   const kind=env.GITHUB_EVENT_NAME;

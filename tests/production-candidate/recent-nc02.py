@@ -278,7 +278,7 @@ def main(trace):
     # and independently accepted Oracle pair; installed-package equality and
     # exact restoration remain mandatory below. Changed subjects need new review.
     for rel, expected_blob in {
-        'includes/class-flat_zip_download.php':'41e902da70aca48731fcf16b364385f5adcebc03',
+        'includes/class-flat_zip_download.php':'79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a',
         'tests/production-candidate/recent-assert.py':'5a6d6cab9e4b01467ea03246e1209b7d83919bb4',
         'tests/production-candidate/recent-evidence.php':'4ca61e85650a11b1d464067be985ad75f860202f',
     }.items():
