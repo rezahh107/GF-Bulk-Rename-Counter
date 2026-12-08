@@ -389,7 +389,7 @@ final class Flat_Zip_Download {
         if (preg_match('/[\x00-\x1f\x7f\\\\]/', $decoded_url)) { throw new RuntimeException(__('Invalid stored upload URL', 'gf-bulk-rename-counter')); }
         $u = wp_parse_url($decoded_url);
         if (!is_array($u) || !in_array(strtolower($u['scheme'] ?? ''), ['http','https'], true) ||
-            !empty($u['user']) || !empty($u['pass']) || !empty($u['query']) || !empty($u['fragment'])) {
+            !empty($u['user']) || !empty($u['pass']) || array_key_exists('query', $u) || array_key_exists('fragment', $u)) {
             throw new RuntimeException(__('Unsupported file URL', 'gf-bulk-rename-counter'));
         }
         $stored = false;

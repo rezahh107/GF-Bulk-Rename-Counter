@@ -164,7 +164,7 @@ final class New_Identity_Crosscheck {
         $parsed = wp_parse_url($decoded);
         if (!is_array($parsed) || !in_array(strtolower($parsed['scheme'] ?? ''), ['http', 'https'], true) ||
             !empty($parsed['user']) || !empty($parsed['pass']) ||
-            !empty($parsed['query']) || !empty($parsed['fragment'])) { return null; }
+            array_key_exists('query', $parsed) || array_key_exists('fragment', $parsed)) { return null; }
         $wp = wp_upload_dir();
         $roots = [];
         if (is_callable(['\GF_Field_FileUpload', 'get_upload_root_info'])) {

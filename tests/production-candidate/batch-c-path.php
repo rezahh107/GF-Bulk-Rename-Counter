@@ -240,6 +240,28 @@ try {
         }
         if(!$valid){bcp_reject($form,$id,$entry,[$outside],$source);echo 'PASS_BATCH_C_PATH_'.$label.PHP_EOL;continue;}
         bcp_exact($form,$id,$expected,$entry,$source);
+        // Existing local-file policy excludes query/fragment components,
+        // including empty values. Preserve original Entry and source; only
+        // add separate synthetic unsupported-reference controls. No other
+        // physical file is created by these controls.
+        if ($label === 'LEGACY') {
+            $suffixes = ['?', '#', '?0', '#0', '?mode=preview', '#section'];
+            foreach (['?', '#'] as $delimiter) {
+                foreach (['', '0'] as $value) {
+                    $suffixes[] = rawurlencode($delimiter) . $value;
+                }
+            }
+            foreach ($suffixes as $suffix) {
+                $modified = $urls[0] . $suffix;
+                $test_id = (int)bcp_need(GFAPI::add_entry(['form_id'=>$form,
+                    '1'=>$modified,'2'=>'Synthetic URL component control']),'synthetic URL control');
+                $subject = GFAPI::get_entry($test_id);
+                bcp_need(is_array($subject) && $subject['1'] === $modified,'synthetic URL readback');
+                bcp_reject($form,$test_id,$subject,['Unsupported file URL'],$source);
+            }
+            bcp_exact($form,$id,$expected,$entry,$source);
+            echo "PASS_BATCH_C_URL_COMPONENT_PRESENCE_FAIL_CLOSED\n";
+        }
         if($label==='OVERLAP'){
             $decoys=[];$historical_decoys=[];$new_root=$lab.'/bc-path-remapped';
             foreach($urls as $url){
