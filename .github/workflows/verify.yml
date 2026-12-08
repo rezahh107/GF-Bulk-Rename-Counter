@@ -33,3 +33,6 @@ jobs:
         run: php tests/production-candidate/owned-zip-cleanup-test.php
       - name: Falsify unbounded output-buffer cleanup in isolated PHP processes
         run: python3 tests/production-candidate/test-buffer-guard.py
+
+      - name: Check independent Selected ZIP oracle falsifiers
+        run: python3 tests/production-candidate/selected-oracle-local-tests.py
