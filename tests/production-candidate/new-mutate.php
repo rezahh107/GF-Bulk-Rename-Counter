@@ -4,15 +4,28 @@ if (!defined('ABSPATH') || !class_exists('GFAPI')) { throw new RuntimeException(
 $lab = getenv('BRC_LAB_DIR');
 $cases = json_decode(file_get_contents($lab . '/independent.json'), true, 512, JSON_THROW_ON_ERROR)['cases'];
 $action = (string)getenv('BRC_NEW_ACTION');
-$fixture_path = $lab . '/new-independent-form.json';
-$form = $action === 'setup' ? 0 : (int)(json_decode(file_get_contents($fixture_path), true)['form'] ?? 0);
-$old_key = $lab . '/new-preexisting-inactive-id';
+$lifecycle = getenv('BRC_NEW_LIFECYCLE') === '1';
+$fixture_path = $lab . ($lifecycle ? '/new-lifecycle-form.json' : '/new-independent-form.json');
+$setup = $action === 'setup' || ($lifecycle && $action === 'setup_lifecycle');
+$form = $setup ? 0 : (int)(json_decode(file_get_contents($fixture_path), true)['form'] ?? 0);
+$old_key = $lab . ($lifecycle ? '/new-lifecycle-inactive-id' : '/new-preexisting-inactive-id');
+if ($lifecycle && (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_WORKFLOW') !== 'Native WordPress ZIP qualification' ||
+    $lab !== '/tmp/brc-lab' || get_bloginfo('name') !== 'Synthetic BRC Lab' || home_url() !== 'http://127.0.0.1:8080')) {
+    throw new RuntimeException('Disposable authentic lifecycle lab required');
+}
+if ($lifecycle && !$setup) {
+    $fixture_form = GFAPI::get_form($form);
+    if (!is_array($fixture_form) || ($fixture_form['title'] ?? null) !== 'GFBRC lifecycle upgrade') {
+        throw new RuntimeException('Lifecycle fixture identity changed');
+    }
+}
 $source = GFAPI::get_entry((int)$cases['one']['entry_ids'][0]);
 $url = (string)$source['1'];
 $report = ['form' => $form, 'action' => $action];
-if ($action === 'setup') {
+if ($setup) {
+    if ($lifecycle && is_file($fixture_path)) { throw new RuntimeException('Lifecycle fixture already exists'); }
     $form = GFAPI::add_form([
-        'title' => 'GFBRC NEW isolated browser 154',
+        'title' => $lifecycle ? 'GFBRC lifecycle upgrade' : 'GFBRC NEW isolated browser 154',
         'fields' => [
             ['id' => 1, 'type' => 'fileupload', 'label' => 'Single'],
             ['id' => 2, 'type' => 'fileupload', 'label' => 'Multiple', 'multipleFiles' => true],
@@ -24,17 +37,23 @@ if ($action === 'setup') {
         throw new RuntimeException('Isolated NEW form creation failed');
     }
     $form = (int)$form;
-    for ($i = 0; $i < 154; $i++) {
+    $entry_ids = [];
+    for ($i = 0; $i < ($lifecycle ? 1 : 154); $i++) {
         $row = ['form_id' => $form, '5' => $i < 77 ? 'group-a' : 'group-b'];
-        if ($i > 0) { $row['1'] = $url; }
-        if ($i === 1) { $row['2'] = wp_json_encode([$url, $url]); }
+        if ($lifecycle) { $row['5'] = '125'; $row['1'] = $url; }
+        else {
+            if ($i > 0) { $row['1'] = $url; }
+            if ($i === 1) { $row['2'] = wp_json_encode([$url, $url]); }
+        }
         $id = GFAPI::add_entry($row);
-        if (is_wp_error($id)) { throw new RuntimeException('Isolated NEW fixture creation failed'); }
+        if (is_wp_error($id) || (int)$id < 1) { throw new RuntimeException('Isolated NEW fixture creation failed'); }
+        $entry_ids[] = (int)$id;
     }
     file_put_contents($fixture_path, wp_json_encode(['form' => $form]));
     $report['form'] = $form;
-    $report['entries'] = 154;
-    $report['files'] = 155;
+    $report['entries'] = $lifecycle ? 1 : 154;
+    $report['files'] = $lifecycle ? 1 : 155;
+    if ($lifecycle) { $report['entry_ids'] = $entry_ids; }
 } elseif ($action === 'mark_old_inactive') {
     $id = GFAPI::add_entry(['form_id' => $form, '5' => 'historical-inactive']);
     if (is_wp_error($id)) { throw new RuntimeException('Could not create inactive historical Entry'); }
@@ -54,6 +73,11 @@ if ($action === 'setup') {
     $row = ['form_id' => $form, '5' => 'group-a'];
     if ($action === 'add_backdated') {
         $row['1'] = $url;
+        if ($lifecycle) {
+            $manifest = json_decode(file_get_contents($lab.'/manifest.json'), true, 512, JSON_THROW_ON_ERROR);
+            $row['1'] = $manifest['scenarios']['shared']['uploads'][0]['url'];
+            $row['5'] = '222';
+        }
         $row['date_created'] = '2011-02-03 04:05:06';
     } elseif ($action === 'add_missing') {
         $row['1'] = 'http://127.0.0.1:8080/wp-content/uploads/gravity_forms/' . $form . '/not-present/new.jpg';
@@ -62,7 +86,7 @@ if ($action === 'setup') {
     if (is_wp_error($id)) { throw new RuntimeException($id->get_error_message()); }
     $report['id'] = (int)$id;
     if ($action === 'add_zero') {
-        file_put_contents($lab . '/new-latest-zero-id', (string)(int)$id);
+        file_put_contents($lab . ($lifecycle ? '/new-lifecycle-zero-id' : '/new-latest-zero-id'), (string)(int)$id);
     }
     $report['backdated'] = $action === 'add_backdated' && (GFAPI::get_entry((int)$id)['date_created'] ?? '') === $row['date_created'];
 } elseif ($action === 'attach_latest_zero') {
@@ -76,10 +100,65 @@ if ($action === 'setup') {
     global $wpdb;
     $raw = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_pending_' . $form));
     $report['state'] = is_string($raw) ? json_decode($raw, true, 512, JSON_THROW_ON_ERROR) : null;
+    if ($lifecycle && is_array($report['state'])) {
+        $cov = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_coverage_' . $form));
+        $report['base_matches_coverage'] = is_string($cov) && ($report['state']['base'] ?? '') === hash('sha256',$cov);
+        $report['state']['id_hash'] = hash('sha256', $report['state']['id']);
+        unset($report['state']['id']);
+    }
 } elseif ($action === 'read_coverage') {
     global $wpdb;
     $raw = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_coverage_' . $form));
     $report['state'] = is_string($raw) ? json_decode($raw, true, 512, JSON_THROW_ON_ERROR) : null;
+} elseif ($lifecycle && $action === 'create_auth') {
+    $user = get_user_by('login','bootstrap_admin');
+    if (!$user) { throw new RuntimeException('Missing synthetic lab admin'); }
+    wp_set_current_user((int)$user->ID);
+    $expires = time()+1800;
+    $token = WP_Session_Tokens::get_instance((int)$user->ID)->create($expires);
+    $logged = wp_generate_auth_cookie((int)$user->ID,$expires,'logged_in',$token);
+    $_COOKIE[LOGGED_IN_COOKIE] = $logged;
+    $cookie = AUTH_COOKIE.'='.wp_generate_auth_cookie((int)$user->ID,$expires,'auth',$token).'; '.LOGGED_IN_COOKIE.'='.$logged;
+    $private = $lab.'/new-lifecycle-private.json';
+    $mu = WPMU_PLUGIN_DIR.'/gfbrc-lifecycle-version.php';
+    if (file_exists($private) || file_exists($mu) || !wp_mkdir_p(dirname($mu))) {
+        throw new RuntimeException('Lifecycle observer already exists or is unavailable');
+    }
+    if (file_put_contents($private,wp_json_encode([
+        'form'=>$form,'cookie'=>$cookie,'nonce'=>wp_create_nonce('gfbrc_new_'.$form),'user'=>(int)$user->ID
+    ])) === false || !chmod($private,0600)) {
+        if (is_file($private)) { unlink($private); }
+        throw new RuntimeException('Private lifecycle auth fixture failed');
+    }
+    $observer = <<<'PHP'
+<?php
+$observe = static function () {
+    if (get_bloginfo('name') === 'Synthetic BRC Lab' && home_url() === 'http://127.0.0.1:8080' &&
+        defined('GFBULKRENAME_VERSION') && class_exists('\GFBulkRename\New_Download')) {
+        header('X-GFBRC-Lifecycle-Version: '.GFBULKRENAME_VERSION);
+        $class = new ReflectionClass('\GFBulkRename\New_Download');
+        header('X-GFBRC-Lifecycle-Source: '.hash_file('sha256',$class->getFileName()));
+    }
+};
+foreach (['prepare','download','ack'] as $action) {
+    add_action('wp_ajax_gfbrc_new_'.$action,$observe,0);
+}
+PHP;
+    if (file_put_contents($mu,$observer) === false) {
+        if (is_file($mu)) { unlink($mu); }
+        unlink($private);
+        throw new RuntimeException('Lifecycle runtime observer failed');
+    }
+    $report['auth_created'] = true;
+} elseif ($lifecycle && $action === 'add_fresh') {
+    $id = GFAPI::add_entry(['form_id'=>$form,'1'=>$url,'5'=>'333']);
+    if (is_wp_error($id) || (int)$id < 1) { throw new RuntimeException('Lifecycle fresh Entry failed'); }
+    $report['id'] = (int)$id;
+} elseif ($lifecycle && $action === 'cleanup_auth') {
+    foreach ([$lab.'/new-lifecycle-private.json',WPMU_PLUGIN_DIR.'/gfbrc-lifecycle-version.php'] as $file) {
+        if (is_file($file) && !unlink($file)) { throw new RuntimeException('Lifecycle observer cleanup failed'); }
+    }
+    $report['auth_cleaned'] = true;
 } else {
     throw new RuntimeException('Invalid NEW fixture mutation action');
 }

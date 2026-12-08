@@ -687,8 +687,23 @@ jobs:
           php -l tests/production-candidate/settings-lifecycle.php
           lifecycle() {
             GFBRC_LIFECYCLE_PHASE="$1" php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/settings-lifecycle.php
+            if [[ "$1" != seed && "$1" != uninstall ]]; then
+              python3 tests/production-candidate/new-lifecycle-upgrade.py --preserve
+            fi
           }
           lifecycle seed
+          # Actual previously published package; no new publication or release mutation.
+          old="$BRC_LAB_DIR/published-2.3.2.zip"
+          curl -fsSL --retry 2 --max-time 120 -o "$old" https://github.com/rezahh107/GF-Bulk-Rename-Counter/releases/download/v2.3.2/gf-bulk-rename-counter-2.3.2.zip
+          test "$(stat -c '%s' "$old")" = 82200
+          echo "3908e30c9e137bc502f3c22e12865ecdb48edd05fdbd46f1f584771e0e61406a  $old" | sha256sum -c -
+          unzip -tq "$old"
+          old_head=5fdc5da1479a801f21f53709c155af7a789b294a
+          test "$(unzip -p "$old" gf-bulk-rename-counter/includes/class-new_download.php | git hash-object --stdin)" = "$(git rev-parse "$old_head:includes/class-new_download.php")"
+          php -l tests/production-candidate/new-mutate.php
+          python3 -m py_compile tests/production-candidate/new_lifecycle_oracle.py tests/production-candidate/new-lifecycle-upgrade.py
+          python3 tests/production-candidate/test_new_lifecycle_oracle.py
+          python3 tests/production-candidate/new-lifecycle-upgrade.py "$old"
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin deactivate gf-bulk-rename-counter
           lifecycle deactivated
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin activate gf-bulk-rename-counter
