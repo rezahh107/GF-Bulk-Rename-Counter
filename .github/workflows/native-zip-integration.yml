@@ -393,7 +393,7 @@ jobs:
           trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/all_f01.failure"; exit "$rc"' ERR
           # Canonical shipped ZIP and repository source remain uninstrumented.
           test "$(git hash-object includes/class-all_download.php)" = "7650467b625f7976d3c2e239d3d9556c37eccd27"
-          test "$(git hash-object includes/class-flat_zip_download.php)" = "f4309b4a02689599d64b4f9e3575d93302e9c8d3"
+          test "$(git hash-object includes/class-flat_zip_download.php)" = "20f1d7685208b1365402d58351fda1c254502706"
           if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)tests/qualification/'; then
             echo 'Qualification harness was included in installable ZIP' >&2
             exit 1
@@ -440,7 +440,7 @@ jobs:
           exec >"$BRC_LAB_DIR/private-step-logs/all_f02.log" 2>&1
           trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/all_f02.failure"; exit "$rc"' ERR
           test "$(git hash-object includes/class-all_download.php)" = "7650467b625f7976d3c2e239d3d9556c37eccd27"
-          test "$(git hash-object includes/class-flat_zip_download.php)" = "f4309b4a02689599d64b4f9e3575d93302e9c8d3"
+          test "$(git hash-object includes/class-flat_zip_download.php)" = "20f1d7685208b1365402d58351fda1c254502706"
           if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)tests/qualification/'; then
             echo 'Test-only F-02 capacity harness leaked into canonical package' >&2
             exit 1

@@ -611,13 +611,34 @@ final class Flat_Zip_Download {
         }
     }
 
-    /** Disarm the request's cleanup before unlinking its own temporary file. */
+    /** Retain request ownership until unlink succeeds or absence is established. */
     public static function release_owned_zip(?string &$temp): void {
+        if ($temp === null) { return; }
         $path = $temp;
-        $temp = null;
-        if ($path !== null && !@unlink($path) && file_exists($path)) {
-            error_log('GFBRC temporary ZIP cleanup failed');
+        if (@unlink($path)) {
+            $temp = null;
+            return;
         }
+        clearstatcache(true, $path);
+        if (@lstat($path) === false) {
+            // A failed stat alone can mean an inaccessible parent, not absence.
+            // Only a completed, bounded enumeration of the immediate parent
+            // can disarm cleanup here. Otherwise keep ownership for shutdown.
+            try {
+                $remaining = 4096;
+                $absent = true;
+                foreach (new \FilesystemIterator(dirname($path), \FilesystemIterator::SKIP_DOTS) as $entry) {
+                    if ($entry->getFilename() === basename($path) || --$remaining === 0) {
+                        $absent = false;
+                        break;
+                    }
+                }
+                if ($absent) { $temp = null; return; }
+            } catch (\UnexpectedValueException $e) {
+                // Parent cannot be inspected; retain ownership.
+            }
+        }
+        error_log('GFBRC temporary ZIP cleanup failed');
     }
 
     public static function write_verified_zip(array $plan, ?string &$owned_temp = null): string {
