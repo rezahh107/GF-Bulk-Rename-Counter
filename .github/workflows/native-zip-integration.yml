@@ -96,6 +96,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          php -l tests/production-candidate/new-interrupt-state.php
+          python3 -m py_compile tests/production-candidate/interrupt-http.py
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --quiet eval-file tests/production-candidate/batch-b-naming.php
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --quiet eval-file tests/production-candidate/batch-b-interrupt.php
 

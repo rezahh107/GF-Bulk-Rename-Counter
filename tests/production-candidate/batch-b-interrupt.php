@@ -28,7 +28,8 @@ $logged = wp_generate_auth_cookie((int)$user->ID,$expires,'logged_in',$token);
 $_COOKIE[LOGGED_IN_COOKIE] = $logged;
 $cookie = AUTH_COOKIE.'='.wp_generate_auth_cookie((int)$user->ID,$expires,'auth',$token).'; '.LOGGED_IN_COOKIE.'='.$logged;
 $input = ['form'=>$form,'entry'=>$id,'nonce'=>wp_create_nonce('gfbrc_independent_flat_zip_'.$form),
-    'cookie'=>$cookie,'temp'=>get_temp_dir(),'sha'=>$sha,'source_size'=>filesize($upload['file'])];
+    'cookie'=>$cookie,'temp'=>get_temp_dir(),'sha'=>$sha,'source_size'=>filesize($upload['file']),
+    'new_nonce'=>wp_create_nonce('gfbrc_new_'.$form)];
 $private = $lab.'/interrupt-input.json';
 need(file_put_contents($private,wp_json_encode($input))!==false,'input');
 chmod($private,0600);
@@ -38,7 +39,7 @@ if (!is_dir(dirname($mu))) need(wp_mkdir_p(dirname($mu)), 'mu directory');
 $observer = <<<'PHP'
 <?php
 // Disposable, read-only server shutdown witness. No product cleanup.
-add_action('admin_post_gfbrc_flat_zip_download', static function () {
+$gfbrc_observe_abort = static function () {
     if (get_bloginfo('name') !== 'Synthetic BRC Lab' || home_url() !== 'http://127.0.0.1:8080') return;
     if (($_SERVER['HTTP_X_GFBRC_TEST_IGNORE'] ?? '') === '1') ignore_user_abort(true);
     register_shutdown_function(static function () {
@@ -47,7 +48,9 @@ add_action('admin_post_gfbrc_flat_zip_download', static function () {
             'ignore_abort'=>ignore_user_abort()
         ]));
     });
-}, 0);
+};
+add_action('admin_post_gfbrc_flat_zip_download', $gfbrc_observe_abort, 0);
+add_action('wp_ajax_gfbrc_new_download', $gfbrc_observe_abort, 0);
 PHP;
 need(file_put_contents($mu,$observer)!==false,'observer');
 try {
@@ -69,6 +72,9 @@ try {
     foreach (['gf_bulk_rename_options','gf_bulk_rename_per_form_rules'] as $i=>$key) {
         if ($saved_options[$i]===false) delete_option($key); else update_option($key,$saved_options[$i]);
     }
+    // Only the fresh synthetic form's two NEW options, after the consumer checks.
+    delete_option('gfbrc_new_coverage_'.$form);
+    delete_option('gfbrc_new_pending_'.$form);
     GFAPI::delete_form($form);
     if (is_file($upload['file'])) unlink($upload['file']);
 }
