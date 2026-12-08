@@ -183,13 +183,15 @@ if(getenv('BRC_C_PATH_CHILD')==='1'){
         $with=GFFormsModel::get_physical_file_path($url,$f['id']);
         $row=['case'=>'HISTORICAL_NATIVE','index'=>$index,'original_exists'=>$original_exists,
             'saved_mapping'=>$classify($with),'native_file_exists'=>is_string($with)&&is_file($with)];
+        bcp_need($row['saved_mapping']==='HISTORICAL' && $row['native_file_exists']===$original_exists,
+            'native historical identity and presence agree with original fixture');
         // This is a controlled absence of synthetic metadata, not proof that
         // a real host-generated historical Entry normally lacks the mapping.
         if(function_exists('gform_delete_meta')){
             try{
                 gform_delete_meta($f['id'],$key);
-                $missing=bcp_meta($f['id'],$key);
-                bcp_need(in_array($missing,[false,null,''],true),'synthetic mapping absence');
+                $absent_meta=bcp_meta($f['id'],$key);
+                bcp_need(in_array($absent_meta,[false,null,''],true),'synthetic mapping absence');
                 $row['without_saved_mapping']=$classify(GFFormsModel::get_physical_file_path($url,$f['id']));
             }finally{bcp_meta_set($f['form'],$f['id'],$key,$saved);}
         }else{$row['without_saved_mapping']='NOT_RUN';}
@@ -219,9 +221,22 @@ function bcp_child(string $lab,array $f): void {
     $cmd=[PHP_BINARY,getenv('BRC_WP_CLI'),'--path='.getenv('BRC_WP_PATH'),'--user=bootstrap_admin','--quiet','eval-file',__FILE__];
     $env=getenv();$env['BRC_C_PATH_CHILD']='1';
     $proc=proc_open($cmd,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,$env);
-    bcp_need(is_resource($proc),'fresh child start');fclose($pipes[0]);stream_get_contents($pipes[1]);fclose($pipes[1]);
-    stream_get_contents($pipes[2]);fclose($pipes[2]);$rc=proc_close($proc);
+    bcp_need(is_resource($proc),'fresh child start');fclose($pipes[0]);$stdout=stream_get_contents($pipes[1]);fclose($pipes[1]);
+    // Never print raw child output (it may contain paths or host internals).
+    $stderr=stream_get_contents($pipes[2]);fclose($pipes[2]);$rc=proc_close($proc);
+    $allowed=['PASS_GFBRC9_ADMITTED_HISTORICAL_MISSING_NO_SUBSTITUTE',
+        'PASS_GFBRC9_ADMITTED_HISTORICAL_EXACT_ZIP_DIAGNOSTIC',
+        'PASS_GFBRC9_HISTORICAL_WITHOUT_IDENTITY_UNKNOWN'];
+    if($rc!==0){
+        foreach(['planner must reject at source boundary','observer must not certify unavailable/unsafe source',
+            'unresolved identity cannot certify a clean NEW result','native historical identity and presence agree with original fixture',
+            'independently expected names and bytes','real NEW diagnostic positive','synthetic mapping absence'] as $label){
+            if(str_contains($stderr,$label)||str_contains($stdout,$label))echo 'GFBRC9_CHILD_FAILED_ASSERTION '.$label.PHP_EOL;
+        }
+        echo 'GFBRC9_CHILD_EXIT '.(int)$rc.PHP_EOL;
+    }
     bcp_need($rc===0&&is_file($out)&&file_get_contents($out)==='PASS','fresh remap rejection');
+    foreach(preg_split('/\R/',$stdout) as $line)if(in_array($line,$allowed,true))echo $line.PHP_EOL;
 }
 $keys=['gf_bulk_rename_options','gf_bulk_rename_per_form_rules','gravityformsaddon_gravityformswebapi_settings'];
 $before=array_map(static fn($k)=>get_option($k,false),$keys);
