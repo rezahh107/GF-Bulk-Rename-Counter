@@ -127,6 +127,8 @@ function bcp_reject(int $form,int $id,array $entry,array $reasons,array $sources
     }
     $ob=bcp_observe($form,$id);$samples=Check::sample_sources($form,$ob);
     bcp_need(count($samples)===count($ob['occurrences'])&&in_array(null,$samples,true),'observer must not certify unavailable/unsafe source');
+    bcp_need(Check::evaluate($ob,[$id],[],$samples,Check::sample_sources($form,$ob),
+        Check::stable_entries($form,$ob))['classification']==='INCONCLUSIVE','unresolved identity cannot certify a clean NEW result');
     bcp_state($form,$id,$entry);bcp_sources($sources);
 }
 function bcp_meta(int $id,string $key) {
@@ -137,6 +139,16 @@ function bcp_meta(int $id,string $key) {
 function bcp_meta_set(int $form,int $id,string $key,$value): void {
     gform_update_meta($id,$key,$value,$form);
     bcp_need(bcp_meta($id,$key)===$value,'synthetic metadata mutation readback');
+}
+function bcp_without_saved(int $form,int $id,string $url,callable $test): void {
+    $key=GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+    $saved=bcp_meta($id,$key);
+    bcp_need(is_array($saved),'genuine saved mapping before control');
+    try {
+        gform_delete_meta($id,$key);
+        bcp_need(in_array(bcp_meta($id,$key),[false,null,''],true),'controlled mapping absence');
+        $test();
+    } finally {bcp_meta_set($form,$id,$key,$saved);}
 }
 $lab=getenv('BRC_LAB_DIR');$wp=wp_upload_dir();
 $outside='File URL outside configured upload directories';$missing='Referenced upload missing or unreadable';
@@ -183,7 +195,21 @@ if(getenv('BRC_C_PATH_CHILD')==='1'){
         }else{$row['without_saved_mapping']='NOT_RUN';}
         bcp_need(file_put_contents($lab.'/gfbrc-native-observations.jsonl',wp_json_encode($row)."\n",FILE_APPEND)!==false,'bounded observation');
     }
-    bcp_reject($f['form'],$f['id'],$entry,[$outside],$f['sources']);
+    if (!empty($f['admitted'])) {
+        if (!empty($f['missing'])) {
+            bcp_reject($f['form'],$f['id'],$entry,[$missing],$f['sources']);
+            echo "PASS_GFBRC9_ADMITTED_HISTORICAL_MISSING_NO_SUBSTITUTE\n";
+        } else {
+            bcp_exact($f['form'],$f['id'],$f['expected'],$entry,$f['sources']);
+            echo "PASS_GFBRC9_ADMITTED_HISTORICAL_EXACT_ZIP_DIAGNOSTIC\n";
+            bcp_without_saved($f['form'],$f['id'],$f['urls'][0],static function() use($f,$entry,$outside){
+                bcp_reject($f['form'],$f['id'],$entry,[$outside],$f['sources']);
+            });
+            echo "PASS_GFBRC9_HISTORICAL_WITHOUT_IDENTITY_UNKNOWN\n";
+        }
+    } else {
+        bcp_reject($f['form'],$f['id'],$entry,[$outside],$f['sources']);
+    }
     bcp_need(file_put_contents($lab.'/bc-path-child-result','PASS')===4,'historical child evidence');
     return;
 }
@@ -204,12 +230,13 @@ $filter=null;
 try {
     bcp_need(!file_exists($mu)&&wp_mkdir_p(dirname($mu)),'unique MU fixture');
     update_option($keys[0],['form_id'=>0,'counter_field_id'=>0]);update_option($keys[1],[]);update_option($keys[2],['enabled'=>'1']);
-    foreach(['DEFAULT','SEPARATE','OVERLAP','LEGACY','NOSLASH_SEPARATE','NOSLASH_OVERLAP'] as $label)$forms[$label]=bcp_form($label,$label!=='LEGACY');
+    foreach(['DEFAULT','SEPARATE','OVERLAP','LEGACY','NOSLASH_SEPARATE','NOSLASH_OVERLAP','ADMITTED'] as $label)$forms[$label]=bcp_form($label,$label!=='LEGACY');
     $maps=[
         $forms['SEPARATE']=>['path'=>$lab.'/bc-path-separate/','url'=>home_url('/bc-path-separate/')],
         $forms['OVERLAP']=>['path'=>$lab.'/bc-path-overlap/','url'=>rtrim($wp['baseurl'],'/').'/bc-path-overlap/'],
         $forms['NOSLASH_SEPARATE']=>['path'=>$lab.'/bc-path-no-separate','url'=>home_url('/bc-path-no-separate')],
-        $forms['NOSLASH_OVERLAP']=>['path'=>$lab.'/bc-path-no-overlap','url'=>rtrim($wp['baseurl'],'/').'/bc-path-no-overlap']
+        $forms['NOSLASH_OVERLAP']=>['path'=>$lab.'/bc-path-no-overlap','url'=>rtrim($wp['baseurl'],'/').'/bc-path-no-overlap'],
+        $forms['ADMITTED']=>['path'=>rtrim($wp['basedir'],'/').'/bc-path-admitted/','url'=>rtrim($wp['baseurl'],'/').'/bc-path-admitted/']
     ];
     foreach($maps as $m)bcp_need(wp_mkdir_p($m['path']),'configured root');
     bcp_mu($mu,$maps);$filter=static fn($info,$form)=>$maps[(int)$form]??$info;add_filter('gform_upload_path',$filter,10,2);
@@ -245,6 +272,20 @@ try {
         // add separate synthetic unsupported-reference controls. No other
         // physical file is created by these controls.
         if ($label === 'LEGACY') {
+            bcp_without_saved($form,$id,$urls[0],static function() use($form,$id,$expected,$entry,$source){
+                bcp_exact($form,$id,$expected,$entry,$source);
+            });
+            echo "PASS_GFBRC9_UNAMBIGUOUS_LEGACY_WITHOUT_MAPPING\n";
+            // A benign equivalent imported URI must still identify the original
+            // through the unique configured mapping (not a generic native guess).
+            $ref=$urls[0];$offset=strrpos($ref,'/');
+            $encoded=substr($ref,0,$offset+1).'%62'.substr($ref,$offset+2);
+            bcp_need(rawurldecode($encoded)===rawurldecode($ref),'equivalent imported reference');
+            $import_id=(int)bcp_need(GFAPI::add_entry(['form_id'=>$form,'1'=>$encoded,'2'=>'Synthetic equivalent import']),'equivalent import');
+            $import=GFAPI::get_entry($import_id);
+            bcp_need(is_array($import)&&$import['1']===$encoded,'equivalent import readback');
+            bcp_exact($form,$import_id,$expected,$import,$source);
+            echo "PASS_GFBRC9_UNAMBIGUOUS_EQUIVALENT_IMPORT\n";
             $suffixes = ['?', '#', '?0', '#0', '?mode=preview', '#section'];
             foreach (['?', '#'] as $delimiter) {
                 foreach (['', '0'] as $value) {
@@ -263,6 +304,12 @@ try {
             echo "PASS_BATCH_C_URL_COMPONENT_PRESENCE_FAIL_CLOSED\n";
         }
         if($label==='OVERLAP'){
+            // Different configured identities remain ambiguous without an
+            // Entry mapping, including when only the true original exists.
+            bcp_without_saved($form,$id,$urls[0],static function() use($form,$id,$entry,$outside,$source){
+                bcp_reject($form,$id,$entry,[$outside],$source);
+            });
+            echo "PASS_GFBRC9_AMBIGUOUS_SINGLE_PRESENT_UNKNOWN\n";
             $decoys=[];$historical_decoys=[];$new_root=$lab.'/bc-path-remapped';
             foreach($urls as $url){
                 $n=basename(parse_url($url,PHP_URL_PATH));$relative=substr(parse_url($url,PHP_URL_PATH),strlen(rtrim(parse_url($wp['baseurl'],PHP_URL_PATH),'/'))+1);
@@ -273,6 +320,10 @@ try {
                 bcp_need(file_put_contents($new,'DECOY')===5,'write remap decoy');$owned[$new]=true;$historical_decoys[$new]='DECOY';
             }
             bcp_exact($form,$id,$expected,$entry,$source+$decoys);echo "PASS_BATCH_C_PATH_VALID_HOST_DECOY\n";
+            bcp_without_saved($form,$id,$urls[0],static function() use($form,$id,$entry,$outside,$source,$decoys){
+                bcp_reject($form,$id,$entry,[$outside],$source+$decoys);
+            });
+            echo "PASS_GFBRC9_AMBIGUOUS_BOTH_PRESENT_UNKNOWN\n";
             $url=$urls[0];$n=basename(parse_url($url,PHP_URL_PATH));$actual=$actual_by_name[$n];$held=$actual.'.held';
             bcp_need(!file_exists($held)&&rename($actual,$held),'hold synthetic source');
             try{
@@ -308,6 +359,35 @@ try {
             bcp_exact($form,$id,$expected,$entry,$source+$decoys+$historical_decoys);
             echo "PASS_BATCH_C_PATH_RESTORED\n";
         }
+        if($label==='ADMITTED'){
+            // The actual historical original is within the pre-existing WP
+            // URL/path mapping; the changed GF mapping is also configured, but
+            // must not replace the Entry-specific historical identity.
+            $new_root=$lab.'/bc-path-admitted-remapped';$replacement=[];
+            foreach($actual_by_name as $n=>$original){
+                $new=$new_root.'/'.$n;
+                bcp_need(wp_mkdir_p(dirname($new))&&!file_exists($new),'unique remap fixture');
+                bcp_need(file_put_contents($new,'DECOY')===5,'remap fixture write');
+                $owned[$new]=true;$replacement[$new]='DECOY';
+                bcp_need(wp_normalize_path($original)===wp_normalize_path($wp['basedir'].'/bc-path-admitted/'.$n),'independent existing WP admission');
+            }
+            $changed=$maps;$changed[$form]['path']=$new_root.'/';
+            $f=['form'=>$form,'id'=>$id,'urls'=>$urls,'entry'=>$entry,'remap'=>$new_root,'old_root'=>$maps[$form]['path'],
+                'sources'=>$source+$replacement,'expected'=>$expected,'admitted'=>true];
+            bcp_mu($mu,$changed);
+            try {
+                bcp_child($lab,$f);
+                echo "PASS_GFBRC9_ADMITTED_HISTORICAL_CHILD\n";
+                $actual=reset($actual_by_name);$held=$actual.'.held';
+                bcp_need(!file_exists($held)&&rename($actual,$held),'hold admitted historical original');
+                try {
+                    $f['missing']=true;$f['sources'][$held]=$f['sources'][$actual];unset($f['sources'][$actual]);
+                    bcp_child($lab,$f);echo "PASS_GFBRC9_ADMITTED_HISTORICAL_MISSING_CHILD\n";
+                } finally {bcp_need(rename($held,$actual),'restore admitted historical original');}
+            } finally {bcp_mu($mu,$maps);}
+            bcp_exact($form,$id,$expected,$entry,$source+$replacement);
+            echo "PASS_GFBRC9_ADMITTED_HISTORICAL_RESTORED\n";
+        }
         echo 'PASS_BATCH_C_PATH_'.$label.PHP_EOL;
     }
     $facts=[];
@@ -324,10 +404,10 @@ try {
         }
     }
     $lines=file($lab.'/gfbrc-native-observations.jsonl',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
-    bcp_need(is_array($lines)&&count($lines)===4,'historical experiment inventory');
+    bcp_need(is_array($lines)&&count($lines)===8,'historical experiment inventory');
     foreach($lines as $line)$facts[]=json_decode($line,true,512,JSON_THROW_ON_ERROR);
     $current=file($lab.'/gfbrc-current-observations.jsonl',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
-    bcp_need(is_array($current)&&count($current)>0&&count($current)<=12,'current experiment inventory');
+    bcp_need(is_array($current)&&count($current)>0&&count($current)===12,'current experiment inventory');
     foreach($current as $line)$facts[]=json_decode($line,true,512,JSON_THROW_ON_ERROR);
     $report=['scenario'=>'gfbrc-9-native-historical-mapping','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$facts];
     // Only bounded method metadata and classification/counts; never paths, source, or URLs.

@@ -369,8 +369,8 @@ final class Flat_Zip_Download {
     }
 
     private static function upload_source(string $url, int $form_id, int $entry_id): string {
-        // The current host-configured GF mapping wins over overlapping WP roots.
-        // Entry metadata can veto a mapping, but cannot authorize a new root.
+        // Admit only existing configured URL/path mappings. Host Entry identity
+        // selects among them; neither root order nor file existence selects identity.
         $wp = wp_upload_dir();
         $roots = [];
         if (is_callable(['\GF_Field_FileUpload', 'get_upload_root_info'])) {
@@ -401,9 +401,12 @@ final class Flat_Zip_Download {
             }
             $stored = maybe_unserialize(gform_get_meta($entry_id, $key));
         }
+        $outside = __('File URL outside configured upload directories', 'gf-bulk-rename-counter');
+        $admitted = [];
         foreach ($roots as [$baseurl, $basedir]) {
             $base = wp_parse_url($baseurl);
-            if (!is_array($base) || strcasecmp($base['host'] ?? '', $u['host'] ?? '') !== 0 ||
+            if (!is_array($base) || $basedir === '' ||
+                strcasecmp($base['host'] ?? '', $u['host'] ?? '') !== 0 ||
                 strcasecmp($base['scheme'] ?? '', $u['scheme'] ?? '') !== 0 ||
                 ($base['port'] ?? null) !== ($u['port'] ?? null)) { continue; }
             $root_url = rtrim($base['path'] ?? '', '/');
@@ -413,28 +416,44 @@ final class Flat_Zip_Download {
             $segments = explode('/', $relative);
             if ($relative === '' || in_array('..', $segments, true) || in_array('.', $segments, true) ||
                 in_array('', $segments, true)) { throw new RuntimeException(__('Invalid file path', 'gf-bulk-rename-counter')); }
-            // Never open a metadata-supplied path. Require its lexical mapping to
-            // agree with the selected configured root before opening that root.
-            if (!in_array($stored, [false, null, ''], true)) {
-                $saved_url = is_array($stored) ? ($stored['url'] ?? null) : null;
-                $saved_path = is_array($stored) ? ($stored['path'] ?? null) : null;
-                $saved_prefix = is_string($saved_url) ? rtrim(rawurldecode($saved_url), '/') . '/' : '';
-                if (!is_string($saved_path) || $saved_prefix === '' ||
-                    !str_starts_with($decoded_url, $saved_prefix) ||
-                    wp_normalize_path(rtrim($saved_path, '/\\') . '/' . substr($decoded_url, strlen($saved_prefix))) !==
-                    wp_normalize_path(rtrim($basedir, '/\\') . '/' . $relative)) {
-                    throw new RuntimeException(__('File URL outside configured upload directories', 'gf-bulk-rename-counter'));
-                }
-            }
-            $root = realpath($basedir);
-            $file = $root ? realpath($root . '/' . $relative) : false;
-            if (!$root || !$file || !str_starts_with($file, $root . DIRECTORY_SEPARATOR) ||
-                !is_file($file) || !is_readable($file)) {
-                throw new RuntimeException(__('Referenced upload missing or unreadable', 'gf-bulk-rename-counter'));
-            }
-            return $file;
+            $identity = wp_normalize_path(rtrim($basedir, '/\\') . '/' . $relative);
+            // Identical lexical mappings are not conflicting identities. Retain
+            // the first configured containment boundary for that same identity.
+            if (!isset($admitted[$identity])) { $admitted[$identity] = [$basedir, $relative]; }
         }
-        throw new RuntimeException(__('File URL outside configured upload directories', 'gf-bulk-rename-counter'));
+        if (!in_array($stored, [false, null, ''], true)) {
+            $saved_url = is_array($stored) ? ($stored['url'] ?? null) : null;
+            $saved_path = is_array($stored) ? ($stored['path'] ?? null) : null;
+            $saved_prefix = is_string($saved_url) && $saved_url !== '' ? rtrim(rawurldecode($saved_url), '/') . '/' : '';
+            if (!is_string($saved_path) || $saved_path === '' || $saved_prefix === '' ||
+                !str_starts_with($decoded_url, $saved_prefix) ||
+                !is_callable(['\GFFormsModel', 'get_physical_file_path'])) {
+                throw new RuntimeException($outside);
+            }
+            $saved_identity = wp_normalize_path(rtrim($saved_path, '/\\') . '/' . substr($decoded_url, strlen($saved_prefix)));
+            // The native Entry-aware identity must agree with saved mapping and
+            // an independently admitted mapping. Never open a native/meta path.
+            try { $native = \GFFormsModel::get_physical_file_path($url, $entry_id); }
+            catch (\Throwable $e) { throw new RuntimeException($outside); }
+            if (!is_string($native) || wp_normalize_path($native) !== $saved_identity ||
+                !isset($admitted[$saved_identity])) { throw new RuntimeException($outside); }
+            $identity = $saved_identity;
+        } else {
+            // Legacy/imported references may lack Entry-specific mapping. The
+            // host's generic fallback cannot disambiguate different mappings.
+            // Preserve only a unique configured URL identity, without probing
+            // file existence to choose a mapping.
+            if (count($admitted) !== 1) { throw new RuntimeException($outside); }
+            $identity = array_key_first($admitted);
+        }
+        [$basedir, $relative] = $admitted[$identity];
+        $root = realpath($basedir);
+        $file = $root ? realpath($root . '/' . $relative) : false;
+        if (!$root || !$file || !str_starts_with($file, $root . DIRECTORY_SEPARATOR) ||
+            !is_file($file) || !is_readable($file)) {
+            throw new RuntimeException(__('Referenced upload missing or unreadable', 'gf-bulk-rename-counter'));
+        }
+        return $file;
     }
 
     /** Fail closed on observable deletion metadata contradictions, not version strings. */
