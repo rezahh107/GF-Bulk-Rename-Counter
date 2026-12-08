@@ -81,6 +81,28 @@ function bcp_observe(int $form,int $id): array {
     return $ob;
 }
 function bcp_exact(int $form,int $id,array $expected,array $entry,array $sources): void {
+    // Compare the installed native resolver against independently created
+    // input bytes and the uniquely located synthetic original, even when
+    // current mapping metadata is absent. Report counts only.
+    $native_matches=0;$saved_count=0;$unavailable=0;
+    $field=GFAPI::get_field($form,1);
+    $refs=$field->to_array($entry['1']);
+    foreach($refs as $ref){
+        $filename=rawurldecode(basename(parse_url($ref,PHP_URL_PATH)));
+        bcp_need(array_key_exists($filename,$expected),'known input identity');
+        $originals=[];
+        foreach($sources as $path=>$bytes)if(basename($path)===$filename&&$bytes===$expected[$filename])$originals[]=$path;
+        bcp_need(count($originals)===1,'unique fixture original');
+        $key=GF_Field_FileUpload::get_file_upload_path_meta_key_hash($ref);
+        $saved=bcp_meta($id,$key);
+        if(is_array($saved))$saved_count++;
+        $native=GFFormsModel::get_physical_file_path($ref,$id);
+        if(!is_string($native)||!is_file($native))$unavailable++;
+        elseif(realpath($native)===realpath($originals[0])&&hash_file('sha256',$native)===hash('sha256',$expected[$filename]))$native_matches++;
+    }
+    $native_row=['case'=>'CURRENT_NATIVE','count'=>count($refs),'native_exact_count'=>$native_matches,
+        'saved_mapping_count'=>$saved_count,'unavailable_count'=>$unavailable];
+    bcp_need(file_put_contents(getenv('BRC_LAB_DIR').'/gfbrc-current-observations.jsonl',wp_json_encode($native_row)."\n",FILE_APPEND)!==false,'current observation');
     $ob=bcp_observe($form,$id);$before=Check::sample_sources($form,$ob);
     bcp_need(count($ob['occurrences'])===count($expected)&&count($before)===count($expected),'observer occurrence count');
     foreach($ob['occurrences'] as $i=>$item){
@@ -282,6 +304,9 @@ try {
     $lines=file($lab.'/gfbrc-native-observations.jsonl',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
     bcp_need(is_array($lines)&&count($lines)===4,'historical experiment inventory');
     foreach($lines as $line)$facts[]=json_decode($line,true,512,JSON_THROW_ON_ERROR);
+    $current=file($lab.'/gfbrc-current-observations.jsonl',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
+    bcp_need(is_array($current)&&count($current)>0&&count($current)<=12,'current experiment inventory');
+    foreach($current as $line)$facts[]=json_decode($line,true,512,JSON_THROW_ON_ERROR);
     $report=['scenario'=>'gfbrc-9-native-historical-mapping','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$facts];
     bcp_need(file_put_contents($lab.'/focused-result.json',wp_json_encode($report))!==false,'bounded focused report');
     echo "PASS_BATCH_C_PATH_ACTUAL_GF_UPLOADS_EXACT_ZIP_AND_FAIL_CLOSED\n";
