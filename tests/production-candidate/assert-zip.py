@@ -15,7 +15,7 @@ COUNTS = dict(one=1, n99=99, n100=100, n101=101, multiple=3, shared=2,
               sanitized_equal=2, multi_entry_files=5, host_folder_collision=2,
               zero_counter=1, empty_counter=1, repeated_physical=3, previously_deleted=1,
               missing_counter=1, malformed_counter=1, natural_reserved=3,
-              casefold_collision=2)
+              casefold_collision=2, global154=155, global_filtered=78)
 
 
 def expected_members(manifest, case, rows, name):

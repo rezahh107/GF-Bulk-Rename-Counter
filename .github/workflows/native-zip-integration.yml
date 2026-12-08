@@ -331,6 +331,13 @@ jobs:
           node --check tests/selection-qualification/discover.cjs
           BRC_CHROME="$chrome" node tests/selection-qualification/discover.cjs
           BRC_CHROME="$chrome" node tests/production-candidate/browser.cjs
+          # Independently bind the actual browser all-matching/filtered ZIPs
+          # to pre-plan GF snapshots, not to the product planner.
+          for scenario in global154 global_filtered; do
+            python3 tests/production-candidate/assert-zip.py \
+              "$BRC_LAB_DIR/manifest.json" "$BRC_LAB_DIR/independent.json" \
+              "$scenario" "$BRC_LAB_DIR/browser-$scenario.zip"
+          done
           # Whole-form ALL: 503 active Entries, real native filter, browser ZIP,
           # repeated receipt, exact hashes, NEW ACK independence and fail-closed POST.
           php -l tests/production-candidate/all-fixture.php
