@@ -11,7 +11,7 @@ import sys
 lab = Path(os.environ["BRC_LAB_DIR"])
 installed = Path(os.environ["BRC_WP_PATH"]) / "wp-content/plugins/gf-bulk-rename-counter/includes/class-flat_zip_download.php"
 backup = lab / "flat-zip-before-race.php"
-expected = "f4309b4a02689599d64b4f9e3575d93302e9c8d3"
+expected = "20f1d7685208b1365402d58351fda1c254502706"
 before_anchor = "                [$ids, $all_plan, $all_zero] = All_Download::validated_download($form_id);"
 after_anchor = "            $temp = self::write_verified_zip($plan, $temp);"
 validation_anchor = "                All_Download::assert_manifest($form_id, $ids, $plan);"

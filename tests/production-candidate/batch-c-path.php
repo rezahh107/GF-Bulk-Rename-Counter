@@ -81,6 +81,28 @@ function bcp_observe(int $form,int $id): array {
     return $ob;
 }
 function bcp_exact(int $form,int $id,array $expected,array $entry,array $sources): void {
+    // Compare the installed native resolver against independently created
+    // input bytes and the uniquely located synthetic original, even when
+    // current mapping metadata is absent. Report counts only.
+    $native_matches=0;$saved_count=0;$unavailable=0;
+    $field=GFAPI::get_field($form,1);
+    $refs=$field->to_array($entry['1']);
+    foreach($refs as $ref){
+        $filename=rawurldecode(basename(parse_url($ref,PHP_URL_PATH)));
+        bcp_need(array_key_exists($filename,$expected),'known input identity');
+        $originals=[];
+        foreach($sources as $path=>$bytes)if(basename($path)===$filename&&$bytes===$expected[$filename])$originals[]=$path;
+        bcp_need(count($originals)===1,'unique fixture original');
+        $key=GF_Field_FileUpload::get_file_upload_path_meta_key_hash($ref);
+        $saved=bcp_meta($id,$key);
+        if(is_array($saved))$saved_count++;
+        $native=GFFormsModel::get_physical_file_path($ref,$id);
+        if(!is_string($native)||!is_file($native))$unavailable++;
+        elseif(realpath($native)===realpath($originals[0])&&hash_file('sha256',$native)===hash('sha256',$expected[$filename]))$native_matches++;
+    }
+    $native_row=['case'=>'CURRENT_NATIVE','count'=>count($refs),'native_exact_count'=>$native_matches,
+        'saved_mapping_count'=>$saved_count,'unavailable_count'=>$unavailable];
+    bcp_need(file_put_contents(getenv('BRC_LAB_DIR').'/gfbrc-current-observations.jsonl',wp_json_encode($native_row)."\n",FILE_APPEND)!==false,'current observation');
     $ob=bcp_observe($form,$id);$before=Check::sample_sources($form,$ob);
     bcp_need(count($ob['occurrences'])===count($expected)&&count($before)===count($expected),'observer occurrence count');
     foreach($ob['occurrences'] as $i=>$item){
@@ -128,6 +150,38 @@ if(getenv('BRC_C_PATH_CHILD')==='1'){
         $key=GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
         $saved=bcp_meta($f['id'],$key);
         bcp_need(is_array($saved)&&rtrim($saved['path'],'/')===rtrim($f['old_root'],'/'),'historical GF metadata retained');
+    }
+    // The historical original was created by a genuine GF submission and
+    // independently located by filename AND input bytes before the remap.
+    // Report only classifications and counts, never native source or paths.
+    foreach($f['urls'] as $index=>$url){
+        $filename=basename(parse_url($url,PHP_URL_PATH));
+        $original=wp_normalize_path(rtrim($f['old_root'],'/').'/'.$filename);
+        $current=wp_normalize_path(rtrim($f['remap'],'/').'/'.$filename);
+        $key=GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+        $saved=bcp_meta($f['id'],$key);
+        $original_exists=is_file($original);
+        $classify=static function($native) use($original,$current):string {
+            if(!is_string($native)||$native==='')return 'NO_PATH';
+            $path=wp_normalize_path($native);
+            if($path===$original)return 'HISTORICAL';
+            if($path===$current)return 'CURRENT';
+            return 'OTHER';
+        };
+        $with=GFFormsModel::get_physical_file_path($url,$f['id']);
+        $row=['case'=>'HISTORICAL_NATIVE','index'=>$index,'original_exists'=>$original_exists,
+            'saved_mapping'=>$classify($with),'native_file_exists'=>is_string($with)&&is_file($with)];
+        // This is a controlled absence of synthetic metadata, not proof that
+        // a real host-generated historical Entry normally lacks the mapping.
+        if(function_exists('gform_delete_meta')){
+            try{
+                gform_delete_meta($f['id'],$key);
+                $missing=bcp_meta($f['id'],$key);
+                bcp_need(in_array($missing,[false,null,''],true),'synthetic mapping absence');
+                $row['without_saved_mapping']=$classify(GFFormsModel::get_physical_file_path($url,$f['id']));
+            }finally{bcp_meta_set($f['form'],$f['id'],$key,$saved);}
+        }else{$row['without_saved_mapping']='NOT_RUN';}
+        bcp_need(file_put_contents($lab.'/gfbrc-native-observations.jsonl',wp_json_encode($row)."\n",FILE_APPEND)!==false,'bounded observation');
     }
     bcp_reject($f['form'],$f['id'],$entry,[$outside],$f['sources']);
     bcp_need(file_put_contents($lab.'/bc-path-child-result','PASS')===4,'historical child evidence');
@@ -234,6 +288,28 @@ try {
         }
         echo 'PASS_BATCH_C_PATH_'.$label.PHP_EOL;
     }
+    $facts=[];
+    foreach(['GF_Field_FileUpload','GFFormsModel'] as $class){
+        foreach(['get_upload_root_info','get_file_upload_path_info','get_file_upload_path_meta_key_hash','get_physical_file_path'] as $method){
+            $row=['case'=>strtoupper($class.'_'.$method),'exists'=>method_exists($class,$method)];
+            if($row['exists']){
+                $ref=new ReflectionMethod($class,$method);
+                $row['public']=$ref->isPublic();$row['static']=$ref->isStatic();
+                $row['params']=$ref->getNumberOfParameters();$row['required']=$ref->getNumberOfRequiredParameters();
+                $row['source_sha256']=strtoupper(hash_file('sha256',$ref->getFileName()));
+            }
+            $facts[]=$row;
+        }
+    }
+    $lines=file($lab.'/gfbrc-native-observations.jsonl',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
+    bcp_need(is_array($lines)&&count($lines)===4,'historical experiment inventory');
+    foreach($lines as $line)$facts[]=json_decode($line,true,512,JSON_THROW_ON_ERROR);
+    $current=file($lab.'/gfbrc-current-observations.jsonl',FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES);
+    bcp_need(is_array($current)&&count($current)>0&&count($current)<=12,'current experiment inventory');
+    foreach($current as $line)$facts[]=json_decode($line,true,512,JSON_THROW_ON_ERROR);
+    $report=['scenario'=>'gfbrc-9-native-historical-mapping','scenario_source_sha256'=>hash_file('sha256',__FILE__),'cases'=>$facts];
+    // Only bounded method metadata and classification/counts; never paths, source, or URLs.
+    echo 'GFBRC9_NATIVE_MAPPING_OBSERVATIONS '.wp_json_encode($report).PHP_EOL;
     echo "PASS_BATCH_C_PATH_ACTUAL_GF_UPLOADS_EXACT_ZIP_AND_FAIL_CLOSED\n";
 } finally {
     if($filter!==null)remove_filter('gform_upload_path',$filter,10);
