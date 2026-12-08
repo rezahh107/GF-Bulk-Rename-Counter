@@ -39,3 +39,6 @@ jobs:
 
       - name: Check independent NEW lifecycle semantic oracle falsifiers
         run: python3 tests/production-candidate/test_new_lifecycle_oracle.py
+
+      - name: Verify Persian catalog and compiled translations
+        run: python3 tests/i18n/test_fa_catalog.py

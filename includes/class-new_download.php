@@ -765,6 +765,9 @@ final class New_Download {
                 'diag_discrepancies' => __('Observed omissions: %d; details (up to 10): ', 'gf-bulk-rename-counter'),
                 'diag_entry' => __('Entry %1$d: eligible Entry missing from NEW selection', 'gf-bulk-rename-counter'),
                 'diag_file' => __('Entry %1$d, field %2$s, slot %3$d: eligible file occurrence missing from NEW plan', 'gf-bulk-rename-counter'),
+                'diag_possible' => __('Possible omissions, not confirmed: %d; details (up to 10): ', 'gf-bulk-rename-counter'),
+                'diag_possible_entry' => __('Entry %1$d: possibly missing from NEW selection', 'gf-bulk-rename-counter'),
+                'diag_possible_file' => __('Entry %1$d, field %2$s, slot %3$d: possibly missing from NEW plan', 'gf-bulk-rename-counter'),
                 'diag_notice' => __('Read-only, time-bounded diagnostic; not proof of saved ZIP or receipt. ACK remains a separate explicit decision.', 'gf-bulk-rename-counter'),
                 'summary' => __('%1$d Entries / %2$d eligible files / %3$d Entries with no files. ', 'gf-bulk-rename-counter'),
                 'first' => __('Initial batch; no automatic coverage update. ', 'gf-bulk-rename-counter'),
@@ -862,13 +865,30 @@ final class New_Download {
     parts.push(tr('diag_ids',
       data.current_highest === null ? '—' : data.current_highest,
       data.previous_covered_highest === null ? '—' : data.previous_covered_highest));
-    if (data.classification === 'CONFIRMED_MISMATCH' && Array.isArray(data.discrepancies)) {
-      parts.push(tr('diag_discrepancies', data.mismatch_count || data.discrepancies.length) +
-        data.discrepancies.map(function (d) {
-          return d.reason === 'eligible_file_occurrence_missing_from_NEW_plan'
-            ? tr('diag_file', d.entry_id, d.field_id, d.slot)
-            : tr('diag_entry', d.entry_id);
-        }).join('; '));
+    var uncertain = data.classification === 'INCONCLUSIVE';
+    if (uncertain) parts.push(cfg.text.diag_unknown);
+    if ((uncertain || data.classification === 'CONFIRMED_MISMATCH') &&
+        Array.isArray(data.discrepancies)) {
+      var details = data.discrepancies.slice(0, 10);
+      var valid = details.every(function (d) {
+        if (!d || !Number.isSafeInteger(d.entry_id) || d.entry_id < 1) return false;
+        if (d.reason === 'eligible_entry_missing_from_NEW_selection') return true;
+        return d.reason === 'eligible_file_occurrence_missing_from_NEW_plan' &&
+          typeof d.field_id === 'string' && /^[1-9][0-9]*$/.test(d.field_id) &&
+          Number.isSafeInteger(d.slot) && d.slot >= 0;
+      });
+      var count = data.mismatch_count;
+      if (valid && details.length && Number.isSafeInteger(count) &&
+          count >= details.length && details.length === Math.min(count, 10)) {
+        // Retained observations under global uncertainty are provisional:
+        // shared source-resolution premises or races may still affect them.
+        parts.push(tr(uncertain ? 'diag_possible' : 'diag_discrepancies', count) +
+          details.map(function (d) {
+            return d.reason === 'eligible_file_occurrence_missing_from_NEW_plan'
+              ? tr(uncertain ? 'diag_possible_file' : 'diag_file', d.entry_id, d.field_id, d.slot)
+              : tr(uncertain ? 'diag_possible_entry' : 'diag_entry', d.entry_id);
+          }).join('; '));
+      }
     }
     parts.push(cfg.text.diag_notice);
     diagnostic.textContent = parts.join(' ');
