@@ -973,3 +973,12 @@ msgstr ""
 
 msgid "Recent N: check the last 50, 100, 200 or 500 active Entries in this form by Entry ID. It does not change NEW coverage."
 msgstr ""
+
+msgid "Possible omissions, not confirmed: %d; details (up to 10): "
+msgstr ""
+
+msgid "Entry %1$d: possibly missing from NEW selection"
+msgstr ""
+
+msgid "Entry %1$d, field %2$s, slot %3$d: possibly missing from NEW plan"
+msgstr ""

@@ -257,6 +257,7 @@ final class All_Download {
         // accepted Entries before reusing the exact same authoritative planner.
         // Do not flush unrelated GF caches or change NEW/Selected behavior.
         Flat_Zip_Download::clear_deletion_meta_cache($expected_ids);
+        Flat_Zip_Download::refresh_naming_options();
         $actual = self::manifest($form, false);
         if ($actual['ids'] !== $expected_ids || $actual['plan'] !== $expected_plan) {
             throw new RuntimeException(__('ALL Entries or eligible source files changed before ZIP delivery; check ALL again', 'gf-bulk-rename-counter'));

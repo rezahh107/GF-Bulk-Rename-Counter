@@ -19,7 +19,7 @@ const {chromium}=require('playwright-core');
   function mutate(action){
     const stdout=cp.execFileSync('php',[wpcli,'--path='+wp,'--user=bootstrap_admin',
       'eval-file','tests/production-candidate/new-mutate.php'],{
-        env:{...process.env,BRC_NEW_ACTION:action},encoding:'utf8',timeout:45000});
+        env:{...process.env,BRC_NEW_FIXTURE:'ack-'+locale,BRC_NEW_ACTION:action},encoding:'utf8',timeout:45000});
     const line=stdout.split(/\r?\n/).find(x=>x.startsWith('GFBRC_NEW_MUTATION '));
     if(!line)throw Error('GF fixture command failed: '+stdout.slice(-400));
     return JSON.parse(line.slice('GFBRC_NEW_MUTATION '.length));
@@ -183,5 +183,20 @@ const {chromium}=require('playwright-core');
        (await rendered()).includes(expected(configInitial.text.ack_recorded,1)))
       throw Error('Unknown protocol result displayed false success or mutated coverage');
     console.log('PASS_REAL_'+locale+'_UNKNOWN_RESULT_FAILS_CLOSED_NO_SERVER_ACK');
+    // Separate presentation-only fixtures, with actual localized installed
+    // renderer at 375px. The genuine ACK controls above are unchanged.
+    await open();
+    const observed={eligible_entries:1,eligible_files:2,excluded_entries:0,
+      current_highest:123,previous_covered_highest:null};
+    const omission=[{entry_id:123,field_id:'2',slot:0,
+      reason:'eligible_file_occurrence_missing_from_NEW_plan'}];
+    const confirmed={...observed,classification:'CONFIRMED_MISMATCH',discrepancies:omission,mismatch_count:1};
+    const mixed={...confirmed,classification:'INCONCLUSIVE',reason:'source_or_selection_unstable'};
+    const unknownOnly={...observed,classification:'INCONCLUSIVE',discrepancies:[],mismatch_count:0};
+    const healthy={...unknownOnly,classification:'NO_OBSERVED_MISMATCH'};
+    await require('./diagnostic-render-controls.cjs').checkDiagnosticRendering(
+      page,{confirmed,mixed,unknown:unknownOnly,healthy},locale,
+      ()=>JSON.stringify([mutate('read_coverage').state,mutate('read_pending').state]));
+
   } finally{await browser.close()}
 })().catch(e=>{console.error('NEW_ACK_LOCALE_FAILURE',e.stack||e);process.exit(1)});

@@ -50,7 +50,8 @@ final class New_Identity_Crosscheck {
                     if (!is_string($raw)) { throw new \RuntimeException('invalid_upload_field'); }
                     $values[$id][$field] = $raw;
                     if ($raw === '') { continue; }
-                    $urls = json_decode($raw, true);
+                    // Objects (including numeric and duplicate keys) are not file lists.
+                    $urls = json_decode($raw);
                     if (json_last_error() !== JSON_ERROR_NONE) { $urls = [$raw]; }
                     if (!is_array($urls) || array_values($urls) !== $urls) {
                         throw new \RuntimeException('invalid_multifile_field');
@@ -157,21 +158,54 @@ final class New_Identity_Crosscheck {
     }
 
     /** Independent URL -> local bytes. Unsupported remote or unstable source is unknown. */
-    private static function source(int $form, string $url, int $remaining): ?array {
+    private static function source(int $form, int $entry_id, string $url, int $remaining): ?array {
         $decoded = rawurldecode($url);
         if (preg_match('/[\x00-\x1f\x7f\\\\]/', $decoded)) { return null; }
         $parsed = wp_parse_url($decoded);
         if (!is_array($parsed) || !in_array(strtolower($parsed['scheme'] ?? ''), ['http', 'https'], true) ||
             !empty($parsed['user']) || !empty($parsed['pass']) ||
-            !empty($parsed['query']) || !empty($parsed['fragment'])) { return null; }
+            array_key_exists('query', $parsed) || array_key_exists('fragment', $parsed)) { return null; }
         $wp = wp_upload_dir();
-        $roots = [[(string)$wp['baseurl'], (string)$wp['basedir']]];
+        $roots = [];
+        if (is_callable(['\GF_Field_FileUpload', 'get_upload_root_info'])) {
+            $configured = \GF_Field_FileUpload::get_upload_root_info($form);
+            if (!is_array($configured) || !is_string($configured['url'] ?? null) ||
+                !is_string($configured['path'] ?? null) || $configured['path'] === '') { return null; }
+            $roots[] = [$configured['url'], $configured['path']];
+        }
+        $roots[] = [(string)$wp['baseurl'], (string)$wp['basedir']];
         $gfu = \GFFormsModel::get_upload_url($form);
         $gfp = \GFFormsModel::get_upload_path($form);
         if (is_string($gfu) && is_string($gfp)) { $roots[] = [$gfu, $gfp]; }
+        $stored = false;
+        if (is_callable(['\GF_Field_FileUpload', 'get_file_upload_path_meta_key_hash'])) {
+            $key = \GF_Field_FileUpload::get_file_upload_path_meta_key_hash($url);
+            global $_gform_lead_meta;
+            if (is_array($_gform_lead_meta)) {
+                unset($_gform_lead_meta[get_current_blog_id() . '_' . $entry_id . '_' . $key]);
+            }
+            $stored = maybe_unserialize(gform_get_meta($entry_id, $key));
+        }
+        // Observe the host Entry-specific identity separately from the
+        // planner. A physical path returned by the host is not a read grant.
+        $native_identity = null;
+        if (!in_array($stored, [false, null, ''], true)) {
+            if (!is_array($stored) || !is_string($stored['url'] ?? null) || $stored['url'] === '' ||
+                !is_string($stored['path'] ?? null) || $stored['path'] === '' ||
+                !is_callable(['\GFFormsModel', 'get_physical_file_path'])) { return null; }
+            $saved_prefix = rtrim(rawurldecode($stored['url']), '/') . '/';
+            if (!str_starts_with($decoded, $saved_prefix)) { return null; }
+            $saved_identity = wp_normalize_path(rtrim($stored['path'], '/\\') . '/' . substr($decoded, strlen($saved_prefix)));
+            try { $native = \GFFormsModel::get_physical_file_path($url, $entry_id); }
+            catch (\Throwable $e) { return null; }
+            if (!is_string($native) || wp_normalize_path($native) !== $saved_identity) { return null; }
+            $native_identity = wp_normalize_path($native);
+        }
+        $matches = [];
         foreach ($roots as [$baseurl, $basedir]) {
             $base = wp_parse_url($baseurl);
-            if (!is_array($base) || strcasecmp($base['scheme'] ?? '', $parsed['scheme'] ?? '') !== 0 ||
+            if (!is_array($base) || $basedir === '' ||
+                strcasecmp($base['scheme'] ?? '', $parsed['scheme'] ?? '') !== 0 ||
                 strcasecmp($base['host'] ?? '', $parsed['host'] ?? '') !== 0 ||
                 ($base['port'] ?? null) !== ($parsed['port'] ?? null)) { continue; }
             $prefix = rtrim($base['path'] ?? '', '/') . '/';
@@ -180,16 +214,22 @@ final class New_Identity_Crosscheck {
             $segments = explode('/', $relative);
             if ($relative === '' || in_array('', $segments, true) ||
                 in_array('.', $segments, true) || in_array('..', $segments, true)) { return null; }
-            $root = realpath($basedir);
-            $path = $root ? realpath($root . '/' . $relative) : false;
-            if (!$root || !$path || !str_starts_with($path, $root . DIRECTORY_SEPARATOR) ||
-                !is_file($path) || !is_readable($path)) { return null; }
-            $size = filesize($path);
-            if (!is_int($size) || $size > $remaining) { return null; }
-            $sha = hash_file('sha256', $path);
-            return is_string($sha) ? ['size' => $size, 'sha256' => $sha] : null;
+            $lexical = wp_normalize_path(rtrim($basedir, '/\\') . '/' . $relative);
+            if ($native_identity !== null && $native_identity !== $lexical) { continue; }
+            if (!isset($matches[$lexical])) { $matches[$lexical] = [$basedir, $relative]; }
         }
-        return null;
+        // Without a saved Entry mapping, conflicting configured identities
+        // are unknown even if only one file is currently present.
+        if (count($matches) !== 1) { return null; }
+        [$basedir, $relative] = reset($matches);
+        $root = realpath($basedir);
+        $path = $root ? realpath($root . '/' . $relative) : false;
+        if (!$root || !$path || !str_starts_with($path, $root . DIRECTORY_SEPARATOR) ||
+            !is_file($path) || !is_readable($path)) { return null; }
+        $size = filesize($path);
+        if (!is_int($size) || $size > $remaining) { return null; }
+        $sha = hash_file('sha256', $path);
+        return is_string($sha) ? ['size' => $size, 'sha256' => $sha] : null;
     }
 
     public static function sample_sources(int $form, array $observation): array {
@@ -199,7 +239,7 @@ final class New_Identity_Crosscheck {
         $remaining = self::MAX_SOURCE_BYTES;
         foreach ($observation['occurrences'] as $index => $item) {
             if ($item['deleted']) { continue; }
-            $samples[$index] = $remaining > 0 ? self::source($form, $item['url'], $remaining) : null;
+            $samples[$index] = $remaining > 0 ? self::source($form, $item['entry_id'], $item['url'], $remaining) : null;
             if ($samples[$index] !== null) { $remaining -= $samples[$index]['size']; }
         }
         return $samples;

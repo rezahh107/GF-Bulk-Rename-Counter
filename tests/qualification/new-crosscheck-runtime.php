@@ -89,6 +89,39 @@ if ($negative['classification'] !== 'CONFIRMED_MISMATCH' ||
     !in_array($reason, array_column($negative['discrepancies'], 'reason'), true)) {
     throw new RuntimeException('Real independent omission not detected: ' . wp_json_encode($negative));
 }
+// Mixed evidence uses the actual independently observed three-file fixture.
+// The reduced plan and unavailable sample are controlled in-memory negatives,
+// not claims of a naturally occurring HTTP omission or source failure.
+if ($name === 'multi') {
+    $check = '\\GFBulkRename\\New_Identity_Crosscheck';
+    if (count($negative['discrepancies']) !== 1 || $negative['mismatch_count'] !== 1) {
+        throw new RuntimeException('Unexpected independent omission inventory');
+    }
+    $missing = $negative['discrepancies'][0];
+    $uncertain_after = $after;
+    $changed = false;
+    foreach ($observed['occurrences'] as $index => $occurrence) {
+        if ($occurrence['field_id'] !== $missing['field_id'] && is_array($before[$index] ?? null)) {
+            $uncertain_after[$index] = null;
+            $changed = true;
+            break;
+        }
+    }
+    if (!$changed) { throw new RuntimeException('No distinct uncertainty fixture'); }
+    $mixed = $check::evaluate($observed, $pending['ids'], $reduced_plan, $before, $uncertain_after, $stable);
+    $unknown = $check::evaluate($observed, $pending['ids'], $plan, $before, $uncertain_after, $stable);
+    if ($mixed['classification'] !== 'INCONCLUSIVE' || $mixed['reason'] !== 'source_or_selection_unstable' ||
+        $mixed['discrepancies'] !== $negative['discrepancies'] || $mixed['mismatch_count'] !== 1 ||
+        $unknown['classification'] !== 'INCONCLUSIVE' || $unknown['discrepancies'] !== [] ||
+        $unknown['mismatch_count'] !== 0) {
+        throw new RuntimeException('Mixed evidence lost uncertainty or retained omission');
+    }
+    $output = ['confirmed'=>$negative, 'mixed'=>$mixed, 'unknown'=>$unknown, 'healthy'=>$good];
+    if (file_put_contents($root.'/new-diagnostic-cases.json',wp_json_encode($output),LOCK_EX) === false) {
+        throw new RuntimeException('Diagnostic replay witness unavailable');
+    }
+    echo 'PASS_REAL_GF_DERIVED_MIXED_AND_UNKNOWN_DIAGNOSTIC_EVIDENCE' . PHP_EOL;
+}
 // Synthetic-only form metadata mutations: the checked production diagnostic
 // itself never writes. Use the genuine GFAPI form read/update/read cycle, and
 // restore the isolated form in finally even when a discriminator fails.

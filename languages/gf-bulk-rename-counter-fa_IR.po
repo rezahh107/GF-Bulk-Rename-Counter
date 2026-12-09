@@ -976,3 +976,12 @@ msgstr "تأیید و دانلود ZIP ورودی‌های اخیر"
 
 msgid "Recent N: check the last 50, 100, 200 or 500 active Entries in this form by Entry ID. It does not change NEW coverage."
 msgstr "ورودی‌های اخیر: ۵۰، ۱۰۰، ۲۰۰ یا ۵۰۰ ورودی فعال آخر همین فرم را بر اساس شناسهٔ ورودی بررسی کنید. سابقهٔ پوشش NEW تغییر نمی‌کند."
+
+msgid "Possible omissions, not confirmed: %d; details (up to 10): "
+msgstr "موارد احتمالی جاافتادگی، تأییدنشده: %d؛ جزئیات (حداکثر ۱۰ مورد): "
+
+msgid "Entry %1$d: possibly missing from NEW selection"
+msgstr "ورودی %1$d: احتمال جاافتادگی از انتخاب NEW"
+
+msgid "Entry %1$d, field %2$s, slot %3$d: possibly missing from NEW plan"
+msgstr "ورودی %1$d، فیلد %2$s، جایگاه %3$d: احتمال جاافتادگی از برنامهٔ NEW"

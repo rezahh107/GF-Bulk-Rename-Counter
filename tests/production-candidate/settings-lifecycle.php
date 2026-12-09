@@ -17,10 +17,19 @@ $form_id = (int)$fixture['scenarios']['single']['form_id'];
 $new_fixture = getenv('BRC_LAB_DIR') . '/new-independent-form.json';
 $new_form_id = is_file($new_fixture)
     ? (int)(json_decode(file_get_contents($new_fixture), true)['form'] ?? 0) : 0;
+$expected_browser = json_decode(file_get_contents(getenv('BRC_LAB_DIR').'/new-browser-lifecycle-expected.json'), true, 512, JSON_THROW_ON_ERROR);
+if ($new_form_id <= 0 || ($expected_browser['form'] ?? null) !== $new_form_id) {
+    throw new RuntimeException('Original NEW fixture binding changed before lifecycle');
+}
 $new_key = $new_form_id ? 'gfbrc_new_coverage_' . $new_form_id : '';
 $pending_key = $new_form_id ? 'gfbrc_new_pending_' . $new_form_id : '';
+$upgrade_fixture = getenv('BRC_LAB_DIR') . '/new-lifecycle-form.json';
+$upgrade_form = is_file($upgrade_fixture)
+    ? (int)(json_decode(file_get_contents($upgrade_fixture), true)['form'] ?? 0) : 0;
+$upgrade_key = $upgrade_form ? 'gfbrc_new_coverage_' . $upgrade_form : '';
+$upgrade_pending = $upgrade_form ? 'gfbrc_new_pending_' . $upgrade_form : '';
 
-$assert_retained = static function () use ($legacy, $per_form, $other, $form_id, $new_key, $pending_key): void {
+$assert_retained = static function () use ($legacy, $per_form, $other, $form_id, $new_key, $pending_key, $upgrade_key, $upgrade_pending): void {
     if (get_option($legacy) !== ['form_id' => 0, 'counter_field_id' => 5]) {
         throw new RuntimeException('Legacy settings were lost or changed');
     }
@@ -33,6 +42,9 @@ $assert_retained = static function () use ($legacy, $per_form, $other, $form_id,
     }
     if ($pending_key !== '' && !is_string(get_option($pending_key))) {
         throw new RuntimeException('Authoritative pending NEW row was lost during lifecycle');
+    }
+    if ($upgrade_key !== '' && (!is_string(get_option($upgrade_key)) || !is_string(get_option($upgrade_pending)))) {
+        throw new RuntimeException('Actual upgrade fixture NEW state missing during lifecycle');
     }
     if (get_option($other) !== ['keep' => 'other-plugin-data']) {
         throw new RuntimeException('Unrelated plugin option was modified');
@@ -67,7 +79,7 @@ if ($phase === 'seed') {
     require_once ABSPATH . 'wp-admin/includes/plugin.php';
     uninstall_plugin($plugin); // Actual WordPress uninstall path, NOT a direct include.
     global $wpdb;
-    foreach (array_filter([$legacy, $per_form, $new_key, $pending_key]) as $name) {
+    foreach (array_filter([$legacy, $per_form, $new_key, $pending_key, $upgrade_key, $upgrade_pending]) as $name) {
         $count = (int)$wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name = %s", $name
         ));

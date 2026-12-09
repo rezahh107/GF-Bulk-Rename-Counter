@@ -20,12 +20,15 @@ const {chromium} = require('playwright-core');
   function mutate(action) {
     const res=cp.execFileSync('php',[wpcli,'--path='+wp,'--user=bootstrap_admin',
       'eval-file','tests/production-candidate/new-mutate.php'], {
-      env:{...process.env,BRC_NEW_ACTION:action},encoding:'utf8',timeout:30000});
+      env:{...process.env,BRC_NEW_FIXTURE:'browser',BRC_NEW_ACTION:action},encoding:'utf8',timeout:30000});
     const marker=res.split(/\r?\n/).find(s=>s.startsWith('GFBRC_NEW_MUTATION '));
     if(!marker)throw Error('Missing GF mutation: '+res.slice(-400));
     return JSON.parse(marker.replace('GFBRC_NEW_MUTATION ',''));
   }
-  form=mutate('setup').form;
+  const setup=mutate('setup');
+  form=setup.form;
+  const coveredIds=[...setup.entry_ids];
+  if(coveredIds.length!==154||new Set(coveredIds).size!==154||!Number.isInteger(setup.fixture_user)||setup.fixture_user<=0)throw Error('Wrong independent fixture inventory');
   if(!Number.isInteger(form)||form<=0)throw Error('Invalid isolated NEW form');
   const browser=await chromium.launch({executablePath:process.env.BRC_CHROME,headless:true,
     args:['--no-sandbox','--disable-dev-shm-usage']});
@@ -164,6 +167,7 @@ const {chromium} = require('playwright-core');
 
     mutate('restore_old_with_upload');
     const fresh=mutate('add_backdated'), zero=mutate('add_zero');
+    coveredIds.push(fresh.id,zero.id);
     if(!fresh.backdated||fresh.id<=old.id||zero.id<=fresh.id)throw Error('GF chronology fixture invalid');
     await open();
     const inc=await pending(2,1,1);
@@ -192,7 +196,7 @@ const {chromium} = require('playwright-core');
       throw Error('Empty NEW batch demanded unnecessary reapproval');
     }
     if(mutate('read_coverage').state.rev!==2)throw Error('Empty check changed coverage');
-    mutate('add_zero');
+    coveredIds.push(mutate('add_zero').id);
     await open();
     await pending(1,0,1);
     if(!await page.locator('#gfbrc-new-ack').isVisible()) {
@@ -204,7 +208,7 @@ const {chromium} = require('playwright-core');
     console.log('PASS_NEW_BROWSER_ZERO_FILE_EXPLICIT_REVIEW_NO_FAKE_ZIP');
 
     // A new Entry remains pending despite browser ZIP receipt without ACK.
-    mutate('add_backdated');
+    coveredIds.push(mutate('add_backdated').id);
     await open();
     await pending(1,1);
     const firstUnacked = await receive('unacknowledged');
@@ -245,6 +249,7 @@ const {chromium} = require('playwright-core');
       }
       lower=Number(fs.readFileSync(barrier+'.ready','utf8'));
       const higher=mutate('add_backdated').id;
+      coveredIds.push(lower,higher);
       if(!(higher>lower))throw Error('Real delayed GF IDs not ordered as intended '+lower+'/'+higher);
       await open(); await pending(1,1);
       await receive('high-before-low'); await confirm();
@@ -265,7 +270,7 @@ const {chromium} = require('playwright-core');
 
     // A separate new pending operation in another real browser tab invalidates
     // the original tab token; no stale confirmation may advance coverage.
-    mutate('add_backdated');
+    coveredIds.push(mutate('add_backdated').id);
     await open();
     await pending(1,1); await receive('stale-tab');
     const beforeRace=mutate('read_coverage').state.rev;
@@ -295,7 +300,8 @@ const {chromium} = require('playwright-core');
     // File-free eligibility may change between preview and confirmation.
     // An explicit zero-file acknowledgment must not permanently skip a newly
     // attached file that existed before the operator actually confirmed.
-    mutate('add_zero');
+    const finalEntry=mutate('add_zero').id;
+    coveredIds.push(finalEntry);
     await open(); await pending(1,0,1);
     const preUploadRev=mutate('read_coverage').state.rev;
     mutate('attach_latest_zero');
@@ -303,12 +309,12 @@ const {chromium} = require('playwright-core');
     await page.locator('#gfbrc-new-ack').click();
     await page.locator('#gfbrc-new-result').filter({hasText:'uploads changed before acknowledgment'}).waitFor();
     if(mutate('read_coverage').state.rev!==preUploadRev)throw Error('Mutated zero-file ACK skipped new upload');
-    await open(); await pending(1,1);
-    await receive('former-zero-with-file'); await confirm();
+    await open(); const finalOp=await pending(1,1);
+    const finalZip=await receive('former-zero-with-file'); await confirm();
     console.log('PASS_NEW_BROWSER_ZERO_FILE_CHANGED_BEFORE_ACK_REJECTED_AND_RECOVERED');
 
     // Missing upload must fail visibly before ZIP and before any checkpoint.
-    mutate('add_missing');
+    const missing=mutate('add_missing').id;
     await open();
     const revBeforeBad=mutate('read_coverage').state.rev;
     const failure=page.waitForResponse(r=>r.url().includes('admin-ajax.php') &&
@@ -319,6 +325,16 @@ const {chromium} = require('playwright-core');
     if(bad.status()===200||badJson.success)throw Error('Missing upload silently admitted');
     if(mutate('read_coverage').state.rev!==revBeforeBad)throw Error('Missing upload advanced coverage');
     console.log('PASS_NEW_BROWSER_MISSING_SOURCE_REJECTED_NO_CHECKPOINT');
+    // Independent expected identities come from creation events and confirmed
+    // browser operations, not from the product's history or pending decoder.
+    const known=[...coveredIds,old.id].sort((a,b)=>a-b);
+    const covered=[...coveredIds].sort((a,b)=>a-b);
+    if(new Set(known).size!==known.length||known.includes(missing)||known.length!==163||covered.length!==162||revBeforeBad!==8)throw Error('Independent lifecycle event inventory');
+    fs.writeFileSync(path.join(lab,'new-browser-lifecycle-expected.json'),JSON.stringify({
+      form,user:setup.fixture_user,rev:8,known,covered,ids:[finalEntry],all_ids:known,
+      entry_ids:[...known,missing].sort((a,b)=>a-b),status:'acknowledged',
+      id_hash:crypto.createHash('sha256').update(finalOp.op).digest('hex'),receipt:finalZip.sha
+    }),{mode:0o600,flag:'wx'});
 
     fs.writeFileSync(path.join(lab,'new-browser-summary.json'),JSON.stringify({
       initial:{entries:154,files:155,sha:firstZip.sha,bytes:firstZip.bytes},

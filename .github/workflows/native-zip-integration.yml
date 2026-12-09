@@ -91,6 +91,30 @@ jobs:
         run: bash tests/lab/provision/activate.sh
 
 
+      - name: Reject Batch B stale naming and interrupted ZIP regressions
+        id: batch_b
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -l tests/production-candidate/new-interrupt-state.php
+          python3 -m py_compile tests/production-candidate/interrupt-http.py
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --quiet eval-file tests/production-candidate/batch-b-naming.php
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --quiet eval-file tests/production-candidate/batch-b-interrupt.php
+
+      - name: Reject Batch C malformed stored file lists without losing valid occurrences
+        id: batch_c_parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin --quiet eval-file tests/production-candidate/batch-c-parser.php
+
+      - name: Qualify Batch C configured upload roots and reject incorrect file identity
+        id: batch_c_path
+        shell: bash
+        run: |
+          set -euo pipefail
+          php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin --quiet eval-file tests/production-candidate/batch-c-path.php
+
       - name: Independently confirm installed WordPress anonymous host rejection
         id: host_confirmation
         shell: bash
@@ -289,7 +313,7 @@ jobs:
           python3 tests/selection-qualification/verify-global-http.py "$BRC_LAB_DIR"
           # Cross-check an independent source-manifest-derived occurrence
           # multiset, not solely the prototype's own filename plan.
-          for scenario in one n99 n100 n101 multiple shared sanitized_equal multi_entry_files host_folder_collision zero_counter empty_counter repeated_physical previously_deleted; do
+          for scenario in one n99 n100 n101 multiple shared sanitized_equal multi_entry_files host_folder_collision zero_counter empty_counter repeated_physical previously_deleted missing_counter malformed_counter natural_reserved casefold_collision; do
             python3 tests/production-candidate/assert-zip.py \
               "$BRC_LAB_DIR/manifest.json" \
               "$BRC_LAB_DIR/independent.json" \
@@ -307,6 +331,13 @@ jobs:
           node --check tests/selection-qualification/discover.cjs
           BRC_CHROME="$chrome" node tests/selection-qualification/discover.cjs
           BRC_CHROME="$chrome" node tests/production-candidate/browser.cjs
+          # Independently bind the actual browser all-matching/filtered ZIPs
+          # to pre-plan GF snapshots, not to the product planner.
+          for scenario in global154 global_filtered; do
+            python3 tests/production-candidate/assert-zip.py \
+              "$BRC_LAB_DIR/manifest.json" "$BRC_LAB_DIR/independent.json" \
+              "$scenario" "$BRC_LAB_DIR/browser-$scenario.zip"
+          done
           # Whole-form ALL: 503 active Entries, real native filter, browser ZIP,
           # repeated receipt, exact hashes, NEW ACK independence and fail-closed POST.
           php -l tests/production-candidate/all-fixture.php
@@ -370,8 +401,8 @@ jobs:
           exec >"$BRC_LAB_DIR/private-step-logs/all_f01.log" 2>&1
           trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/all_f01.failure"; exit "$rc"' ERR
           # Canonical shipped ZIP and repository source remain uninstrumented.
-          test "$(git hash-object includes/class-all_download.php)" = "4ca9969f7239bb6bbee6a9702a2c77a967045875"
-          test "$(git hash-object includes/class-flat_zip_download.php)" = "d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd"
+          test "$(git hash-object includes/class-all_download.php)" = "7650467b625f7976d3c2e239d3d9556c37eccd27"
+          test "$(git hash-object includes/class-flat_zip_download.php)" = "79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a"
           if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)tests/qualification/'; then
             echo 'Qualification harness was included in installable ZIP' >&2
             exit 1
@@ -417,8 +448,8 @@ jobs:
           set -euo pipefail
           exec >"$BRC_LAB_DIR/private-step-logs/all_f02.log" 2>&1
           trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/all_f02.failure"; exit "$rc"' ERR
-          test "$(git hash-object includes/class-all_download.php)" = "4ca9969f7239bb6bbee6a9702a2c77a967045875"
-          test "$(git hash-object includes/class-flat_zip_download.php)" = "d9cdfa2d565c0379884cf1061c3f1b2ee0a6d3dd"
+          test "$(git hash-object includes/class-all_download.php)" = "7650467b625f7976d3c2e239d3d9556c37eccd27"
+          test "$(git hash-object includes/class-flat_zip_download.php)" = "79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a"
           if unzip -Z1 "$BRC_TARGET_ZIP" | grep -Eq '(^|/)tests/qualification/'; then
             echo 'Test-only F-02 capacity harness leaked into canonical package' >&2
             exit 1
@@ -458,6 +489,7 @@ jobs:
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/verify-per-form-browser.php
           # NEW ACK locale qualification on the REAL installed candidate with
           # genuine first/duplicate server ACKs and final rendered aria-live.
+          php tests/production-candidate/new-fixture-identity-test.php
           php -l tests/production-candidate/localized-field-labels.php
           node --check tests/production-candidate/new-ack-localization.cjs
           BRC_EXPECT_LOCALE=en_US php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/localized-field-labels.php
@@ -479,6 +511,21 @@ jobs:
           BRC_EXPECT_LOCALE=fa_IR php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/localized-field-labels.php
           BRC_EXPECT_LOCALE=fa_IR BRC_CHROME="$chrome" node tests/production-candidate/new-ack-localization.cjs
           BRC_EXPECT_LOCALE=fa_IR BRC_CHROME="$chrome" node tests/production-candidate/error-presentation-browser.cjs
+          # Independent creation inventory: each real browser fixture must
+          # retain its own identity; the original lifecycle reference cannot
+          # be replaced by the later localization/error tests.
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          lab=Path(os.environ['BRC_LAB_DIR'])
+          expected=json.loads((lab/'new-browser-lifecycle-expected.json').read_text())
+          paths=['new-independent-form.json','new-ack-en_US-form.json','new-error-en_US-form.json',
+                 'new-ack-fa_IR-form.json','new-error-fa_IR-form.json']
+          ids=[json.loads((lab/p).read_text())['form'] for p in paths]
+          if any(type(i) is not int or i<=0 for i in ids) or len(set(ids))!=5 or ids[0]!=expected['form']:
+              raise AssertionError('NEW fixture identity overwritten by sibling browser setup')
+          print('PASS_NATIVE_NEW_FIVE_FIXTURE_BINDINGS_DISTINCT_ORIGINAL_RETAINED')
+          PY
           # Independent WP-CLI process: explicitly switch the active user-scoped
           # locale to en_US and assert it before exercising the same real ZIP.
           BRC_EXPECT_LOCALE=en_US php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/locale-zero-file-qualify.php
@@ -658,13 +705,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          exec 3>&1
           exec >"$BRC_LAB_DIR/private-step-logs/lifecycle.log" 2>&1
-          trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/lifecycle.failure"; exit "$rc"' ERR
+          trap 'rc=$?; line=$LINENO; printf "%s %s\n" "$line" "$rc" > "$BRC_LAB_DIR/private-step-logs/lifecycle.failure"; printf "LIFECYCLE_FAILED line=%s exit=%s\n" "$line" "$rc" >&3; if [[ -f "$BRC_LAB_DIR/lifecycle-semantic-safe.jsonl" ]]; then cat "$BRC_LAB_DIR/lifecycle-semantic-safe.jsonl" >&3; fi; exit "$rc"' ERR
           php -l tests/production-candidate/settings-lifecycle.php
           lifecycle() {
             GFBRC_LIFECYCLE_PHASE="$1" php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/settings-lifecycle.php
+            if [[ "$1" != seed && "$1" != uninstall ]]; then
+              GFBRC_LIFECYCLE_PHASE="$1" python3 tests/production-candidate/new-lifecycle-upgrade.py --preserve
+            fi
           }
           lifecycle seed
+          # Actual previously published package; no new publication or release mutation.
+          old="$BRC_LAB_DIR/published-2.3.2.zip"
+          curl -fsSL --retry 2 --max-time 120 -o "$old" https://github.com/rezahh107/GF-Bulk-Rename-Counter/releases/download/v2.3.2/gf-bulk-rename-counter-2.3.2.zip
+          test "$(stat -c '%s' "$old")" = 82200
+          echo "3908e30c9e137bc502f3c22e12865ecdb48edd05fdbd46f1f584771e0e61406a  $old" | sha256sum -c -
+          unzip -tq "$old"
+          old_head=5fdc5da1479a801f21f53709c155af7a789b294a
+          test "$(unzip -p "$old" gf-bulk-rename-counter/includes/class-new_download.php | git hash-object --stdin)" = "$(git rev-parse "$old_head:includes/class-new_download.php")"
+          php -l tests/production-candidate/new-mutate.php
+          python3 -m py_compile tests/production-candidate/new_lifecycle_oracle.py tests/production-candidate/new-lifecycle-upgrade.py
+          python3 tests/production-candidate/test_new_lifecycle_oracle.py
+          latest="$BRC_LAB_DIR/published-2.4.0.zip"
+          curl -fsSL --retry 2 --max-time 120 -o "$latest" https://github.com/rezahh107/GF-Bulk-Rename-Counter/releases/download/v2.4.0/gf-bulk-rename-counter-2.4.0.zip
+          test "$(stat -c '%s' "$latest")" = 98416
+          echo "9a7017689562ae17e2934494e3bc581ad2a3c50811447b4d2d264e5846735648  $latest" | sha256sum -c -
+          unzip -tq "$latest"
+          python3 tests/production-candidate/new-lifecycle-upgrade.py "$old" "$latest"
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin deactivate gf-bulk-rename-counter
           lifecycle deactivated
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin activate gf-bulk-rename-counter
@@ -696,7 +764,8 @@ jobs:
           php "$BRC_WP_CLI" --path="$BRC_WP_PATH" plugin deactivate gf-bulk-rename-counter
           lifecycle uninstall
           rm -rf "$temp"
-          echo "PASS_WP_AUTHENTIC_UPDATE_ROLLBACK_AND_UNINSTALL_SCOPE"
+          cat "$BRC_LAB_DIR/lifecycle-semantic-safe.jsonl" >&3
+          echo "PASS_WP_AUTHENTIC_UPDATE_ROLLBACK_AND_UNINSTALL_SCOPE" >&3
 
       - name: Clean up disposable database container
         if: always()
@@ -719,6 +788,9 @@ jobs:
               "packages": "${{ steps.packages.outcome }}",
               "build": "${{ steps.build.outcome }}",
               "activate": "${{ steps.activate.outcome }}",
+              "batch_b": "${{ steps.batch_b.outcome }}",
+              "batch_c_parser": "${{ steps.batch_c_parser.outcome }}",
+              "batch_c_path": "${{ steps.batch_c_path.outcome }}",
               "host_confirmation": "${{ steps.host_confirmation.outcome }}",
               "fixtures": "${{ steps.fixtures.outcome }}",
               "hook_probe": "${{ steps.hook_probe.outcome }}",

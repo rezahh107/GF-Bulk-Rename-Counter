@@ -162,4 +162,25 @@ GFAPI::$formFields = [(object)['id'=>3.5, 'type'=>'fileupload']];
 eq(Check::observe(9, [['id'=>'11','status'=>'active']], [], [])['complete'],
     false, 'invalid schema at observation fails closed');
 GFAPI::$formFields = null;
+// Batch C: JSON objects are not stored URL lists; repeated occurrences are.
+$u1='https://example.test/a.txt'; $u2='https://example.test/b.txt';
+$parserCases=[
+    [json_encode([$u1,$u2]),2],
+    [json_encode([$u1,$u1]),2],
+    [$u1,1], ['[]',0], ['',0],
+    ['{}',null],
+    [json_encode((object)[$u1,$u2]),null],
+    ['{"0":'.json_encode($u1).',"0":'.json_encode($u2).'}',null],
+    [json_encode(['name'=>$u1]),null],
+    [json_encode([$u1,(object)[]]),null],
+    [json_encode([$u1,[$u2]]),null],
+    [json_encode([$u1,' ']),null],
+    [123,null],
+];
+foreach($parserCases as [$raw,$count]){
+    GFAPI::$entries[11]['1']=$raw;
+    $observed=Check::observe(9,[['id'=>'11','status'=>'active']],[],[]);
+    eq($observed['complete'],$count!==null,'strict stored upload shape');
+    if($count!==null)eq(count($observed['occurrences']),$count,'exact occurrence count');
+}
 echo "PASS_NEW_IDENTITY_CROSSCHECK_ISOLATED_NEGATIVE_AND_POSITIVE_CONTROLS\n";
