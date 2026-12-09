@@ -120,6 +120,8 @@ if ($setup) {
     $coverage = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_coverage_' . $form));
     $pending = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_pending_' . $form));
     if (!is_string($coverage) || !is_string($pending)) { throw new RuntimeException('Missing lifecycle history'); }
+    require_once __DIR__.'/new-lifecycle-raw-state.php';
+    $raw_witness = gfbrc_lifecycle_raw_witness($coverage, $pending);
     $c = json_decode($coverage, false, 512, JSON_THROW_ON_ERROR);
     $p = json_decode($pending, false, 512, JSON_THROW_ON_ERROR);
     if (!is_object($c) || !is_object($p) || !is_string($p->id ?? null) ||
@@ -146,6 +148,7 @@ if ($setup) {
     }
     $report['snapshot'] = ['form'=>$form, 'coverage'=>$c, 'pending'=>$p,
         'base_matches_coverage'=>($p->base ?? null) === hash('sha256', $coverage),
+        'raw_state_contract'=>$raw_witness,
         'entry_ids'=>$ids, 'entry_sha256'=>hash('sha256', wp_json_encode($entries))];
 } elseif ($action === 'read_pending') {
     global $wpdb;

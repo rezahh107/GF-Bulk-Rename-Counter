@@ -22,6 +22,9 @@ need(lab == Path('/tmp/brc-lab') and wp_path == Path('/tmp/brc-wordpress') and
 wp_command = [os.environ['BRC_PHP_BIN'], os.environ['BRC_WP_CLI'], '--path='+str(wp_path), '--user=bootstrap_admin', '--quiet']
 fixture = Path(__file__).with_name('new-mutate.php')
 snapshot_path = lab/'new-lifecycle-expected.json'
+subject = 'gf-bulk-rename-counter/includes/class-new_download.php'
+with zipfile.ZipFile(os.environ['BRC_TARGET_ZIP']) as package:
+    expected_raw_runtime = (os.environ['BRC_TARGET_VERSION'], hashlib.sha256(package.read(subject)).hexdigest())
 
 # This report is surfaced by the existing lifecycle step's ERR trap. Only
 # fixed source predicates, bounded counts/booleans and source locations are
@@ -78,6 +81,9 @@ def cli(*args, env=None):
             'Lifecycle fixture identity changed':'FIXTURE_IDENTITY',
             'NEW fixture identity changed':'FIXTURE_IDENTITY',
             'Wrong lifecycle witness scope':'WRONG_SCOPE',
+            'Lifecycle raw state exceeds consumer storage bound':'RAW_BOUND',
+            'Expected NEW state consumer unavailable':'RAW_CONSUMER_UNAVAILABLE',
+            'NEW consumer storage contract changed':'RAW_CONTRACT_CHANGED',
         }
         reason=next((v for k,v in fixed_php.items() if k in result.stderr),'UNCLASSIFIED')
         command=args[0] if args[0] in ('eval-file','plugin','option') else 'OTHER'
@@ -95,7 +101,21 @@ def mutate(action, lifecycle=True):
 
 
 def state(lifecycle=True):
-    return mutate('read_lifecycle_snapshot', lifecycle)['snapshot']
+    snapshot = mutate('read_lifecycle_snapshot', lifecycle)['snapshot']
+    witness = snapshot['raw_state_contract']
+    need(witness.get('limit_bytes')==1048576 and all(
+        type(witness.get(key)) is int and 0 < witness[key] <= 1048576
+        for key in ('coverage_bytes','pending_bytes')), 'raw state bound witness missing or invalid')
+    if expected_raw_runtime is None:
+        need(witness.get('consumer')=='NOT_APPLICABLE', 'unexpected NEW consumer in inactive/pre-NEW phase')
+    else:
+        need(witness.get('consumer')=='PASS' and
+             witness.get('boundary_control')=='EXACT_ACCEPT_PLUS_ONE_REJECT' and
+             (witness.get('version'),witness.get('source_sha256'))==expected_raw_runtime,
+             'actual loaded raw-state consumer or boundary witness differs')
+    safe_event('raw_state_contract',fixture='upgrade' if lifecycle else 'browser',
+               form=snapshot['form'],**witness)
+    return snapshot
 
 
 def states():
@@ -149,7 +169,8 @@ def publish_summary(label, snapshots):
             'selected_count':len(p[5]),'all_count':len(p[6]),'files':p[7],
             'known_identity_sha256':hashlib.sha256(json.dumps(sorted(known)).encode()).hexdigest(),
             'covered_identity_sha256':hashlib.sha256(json.dumps(sorted(covered)).encode()).hexdigest(),
-            'base_matches_coverage':snapshot['base_matches_coverage']})
+            'base_matches_coverage':snapshot['base_matches_coverage'],
+            'raw_state_contract':snapshot['raw_state_contract']})
     with (lab/'lifecycle-semantic-safe.jsonl').open('a') as out:
         out.write(json.dumps({'case':label,'fixtures':rows},sort_keys=True)+'\n')
 
@@ -165,6 +186,8 @@ need(cli('option','get','blogname').strip()=='Synthetic BRC Lab' and
      cli('option','get','home').strip()=='http://127.0.0.1:8080', 'wrong disposable WP site')
 
 if sys.argv[1:] == ['--preserve']:
+    if os.environ.get('GFBRC_LIFECYCLE_PHASE') in ('deactivated','rolled_back'):
+        expected_raw_runtime = None
     expected = json.loads(snapshot_path.read_text())
     current=states()
     browser_expected(current['browser'])
@@ -182,10 +205,8 @@ need(hashlib.sha256(old_zip.read_bytes()).hexdigest()=='3908e30c9e137bc502f3c22e
      hashlib.sha256(latest_zip.read_bytes()).hexdigest()=='9a7017689562ae17e2934494e3bc581ad2a3c50811447b4d2d264e5846735648' and
      hashlib.sha256(target_zip.read_bytes()).hexdigest()!=hashlib.sha256(latest_zip.read_bytes()).hexdigest(), 'published/candidate package identity')
 target_version = os.environ['BRC_TARGET_VERSION']
-subject = 'gf-bulk-rename-counter/includes/class-new_download.php'
-
-
 def install(archive, version):
+    global expected_raw_runtime
     with zipfile.ZipFile(archive) as package:
         expected = hashlib.sha256(package.read(subject)).hexdigest()
     safe_event('lifecycle_install_start',package=('OLD_PUBLIC' if archive==old_zip else 'LATEST_PUBLIC' if archive==latest_zip else 'CANDIDATE'))
@@ -203,6 +224,7 @@ def install(archive, version):
          'installed lifecycle source differs from exact package')
     with (lab/'lifecycle-semantic-safe.jsonl').open('a') as out:
         out.write(json.dumps({'case':'installed_exact_package','version':version,'package_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'new_source_sha256':expected},sort_keys=True)+'\n')
+    expected_raw_runtime = (version, expected)
     return version, expected
 
 
