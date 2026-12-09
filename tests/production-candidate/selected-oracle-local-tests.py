@@ -31,15 +31,19 @@ def run():
             with zipfile.ZipFile(archive, 'w') as z:
                 for path, data in members:
                     z.writestr(path, data)
-            result = subprocess.run([sys.executable, str(ORACLE), str(manifest), str(cases), name, str(archive)], capture_output=True, text=True)
-            assert (result.returncode == 0) == accepted, (label, result.stdout, result.stderr)
-            print('PASS', label)
+            for flags in ([], ['-O']):
+                result = subprocess.run([sys.executable, *flags, str(ORACLE), str(manifest), str(cases), name, str(archive)], capture_output=True, text=True)
+                if (result.returncode == 0) != accepted or ('PASS_INDEPENDENT_FLAT_ZIP' in result.stdout) != accepted:
+                    raise AssertionError((label, flags, result.stdout, result.stderr))
+                print('PASS', label, 'optimized' if flags else 'normal', 'exit', result.returncode)
         good = [('d125.jpg', a), ('d125-12.jpg', b)]
         check('valid_collision', 'shared', good, True)
         check('same_size_swapped_bytes', 'shared', [('d125.jpg', b), ('d125-12.jpg', a)], False)
         check('wrong_name', 'shared', [('d125.jpg', a), ('wrong.jpg', b)], False)
         check('omitted', 'shared', good[:1], False)
         check('extra', 'shared', good + [('extra.jpg', a)], False)
+        check('invalid_nested_name', 'shared', [('folder/d125.jpg', a), ('d125-12.jpg', b)], False)
+        check('duplicate_portable_name', 'shared', good + [('D125.JPG', a)], False)
         repeated = [('d125.jpg', a), ('d125-11.jpg', a), ('d125-11-1.jpg', a)]
         check('valid_repeated_occurrences', 'repeated_physical', repeated, True)
         check('duplicate_loss', 'repeated_physical', repeated[:-1], False)

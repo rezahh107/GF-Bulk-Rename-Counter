@@ -43,7 +43,7 @@ def digest(value, allow_empty=False):
 
 
 def coverage(state):
-    need(type(state) is dict and state.get('schema') == 1 and
+    need(type(state) is dict and type(state.get('schema')) is int and state['schema'] == 1 and
          type(state.get('rev')) is int and state['rev'] >= 0, 'coverage schema/revision')
     known, covered = identities(state.get('known')), identities(state.get('covered'))
     need(covered <= known, 'covered identities outside known history')
@@ -51,8 +51,8 @@ def coverage(state):
 
 
 def pending(state):
-    need(type(state) is dict and state.get('v') == 2 and
-         state.get('status') in {'prepared', 'ready', 'acknowledged'}, 'pending schema/status')
+    need(type(state) is dict and type(state.get('v')) is int and state['v'] == 2 and
+         type(state.get('status')) is str and state['status'] in {'prepared', 'ready', 'acknowledged'}, 'pending schema/status')
     fields = ['user', 'form', 'expires', 'files', 'zero_entries']
     need(all(type(state.get(k)) is int and state[k] >= 0 for k in fields), 'pending numeric binding')
     need(state['user'] > 0 and state['form'] > 0 and state['expires'] > 0, 'pending owner/expiry')
@@ -61,10 +61,14 @@ def pending(state):
     need(type(state.get('zero')) is bool and state['zero'] == (state['files'] == 0), 'pending zero semantics')
     need(state['zero'] == (state['zero_entries'] == len(ids)), 'pending zero-entry semantics')
     h = state.get('id_hash')
-    if h is None:
-        token = state.get('id')
-        need(type(token) is str and re.fullmatch(r'[0-9a-f]{32}', token), 'operation identity missing')
-        h = hashlib.sha256(token.encode()).hexdigest()
+    if 'id' in state:
+        token = state['id']
+        need(type(token) is str and re.fullmatch(r'[0-9a-f]{32}', token), 'invalid operation identity')
+        actual = hashlib.sha256(token.encode()).hexdigest()
+        need(h is None or h == actual, 'contradictory operation identity')
+        h = actual
+    else:
+        need(h is not None, 'operation identity missing')
     receipt = digest(state.get('zip_sha'), allow_empty=True)
     if state['status'] == 'prepared' or state['zero']:
         need(receipt == '', 'unexpected pre-receipt binding')
@@ -72,10 +76,12 @@ def pending(state):
         need(receipt != '', 'ready/ACK receipt binding missing')
     # The current versions bind a pending operation to current raw coverage.
     # Compare that relationship separately; do not lock raw JSON serialization.
-    digest(state.get('base'))
+    base = digest(state.get('base'))
+    # ACK changes coverage; its historical base is not rebound to current JSON.
+    historical_base = base if state['status'] == 'acknowledged' else None
     return (state['status'], digest(h), state['user'], state['form'], state['expires'],
             ids, all_ids, state['files'], state['zero_entries'], state['zero'],
-            digest(state.get('fingerprint')), receipt)
+            historical_base, digest(state.get('fingerprint')), receipt)
 
 
 def assert_expected(snapshot, *, rev, known, covered, status, ids, all_ids, receipt):
@@ -95,3 +101,21 @@ def assert_preserved(before, after):
     if before['pending']['status'] in ('prepared', 'ready'):
         need(before.get('base_matches_coverage') is True and after.get('base_matches_coverage') is True,
              'upgrade lost pending-to-coverage binding')
+
+
+def assert_preserved_forms(before, after):
+    need(type(before) is dict and type(after) is dict and
+         set(before) == set(after) == {'browser', 'upgrade'}, 'lifecycle fixture inventory changed')
+    seen = set()
+    for label in ('browser', 'upgrade'):
+        a, b = before[label], after[label]
+        form = a.get('form')
+        need(type(form) is int and form > 0 and form not in seen and b.get('form') == form and
+             type(b.get('form')) is int, label + ': wrong form identity')
+        seen.add(form)
+        for state in (a, b):
+            need(pending(state['pending'])[3] == form, label + ': pending form binding')
+            need(type(state.get('entry_sha256')) is str, label + ': missing original Entry witness')
+            digest(state['entry_sha256'])
+        need(a['entry_sha256'] == b['entry_sha256'], label + ': original Entries changed')
+        assert_preserved(a, b)

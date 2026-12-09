@@ -18,25 +18,30 @@ COUNTS = dict(one=1, n99=99, n100=100, n101=101, multiple=3, shared=2,
               casefold_collision=2, global154=155, global_filtered=78)
 
 
+def need(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
 def expected_members(manifest, case, rows, name):
     uploads = {}
     for scenario in manifest.values():
         for upload in scenario['uploads']:
             url = upload['url']
             record = (Path(upload['path']).name, upload['size'], upload['sha256'])
-            assert url not in uploads or uploads[url] == record, 'conflicting fixture provenance'
+            need(url not in uploads or uploads[url] == record, 'conflicting fixture provenance')
             uploads[url] = record
     ids = case['entry_ids']
-    assert len(set(ids)) == len(ids) and set(rows) == {str(i) for i in ids}
+    need(len(set(ids)) == len(ids) and set(rows) == {str(i) for i in ids}, 'ZIP fixture predicate failed')
     occurrences = []
     for eid in ids:
         row = rows[str(eid)]
-        assert row['form_id'] == case['form_id']
+        need(row['form_id'] == case['form_id'], 'ZIP fixture predicate failed')
         excluded = row['deleted']
         if excluded in (None, False, ''):
             excluded = []
-        assert isinstance(excluded, list) and all(isinstance(u, str) for u in excluded)
-        assert bool(excluded) == row['deleted_flag']
+        need(isinstance(excluded, list) and all(isinstance(u, str) for u in excluded), 'ZIP fixture predicate failed')
+        need(bool(excluded) == row['deleted_flag'], 'ZIP fixture predicate failed')
         counter = row['5']
         seen = set()
         for field in ('1', '2'):
@@ -44,23 +49,23 @@ def expected_members(manifest, case, rows, name):
             if raw in (None, ''):
                 continue
             urls = [raw] if field == '1' else json.loads(raw)
-            assert isinstance(urls, list) and all(isinstance(u, str) for u in urls)
+            need(isinstance(urls, list) and all(isinstance(u, str) for u in urls), 'ZIP fixture predicate failed')
             for slot, url in enumerate(urls):
                 seen.add(url)
                 if url in excluded:
                     continue
                 basename, size, digest = uploads[url]
-                assert re.fullmatch(r'[A-Za-z0-9._-]+\.jpg', basename)
-                assert isinstance(size, int) and size >= 0 and re.fullmatch(r'[0-9a-f]{64}', digest)
+                need(re.fullmatch(r'[A-Za-z0-9._-]+\.jpg', basename), 'ZIP fixture predicate failed')
+                need(isinstance(size, int) and size >= 0 and re.fullmatch(r'[0-9a-f]{64}', digest), 'ZIP fixture predicate failed')
                 if counter in (None, '', '0', 0):
                     natural = basename
                 else:
                     value = str(counter).replace('?', '')
-                    assert re.fullmatch(r'[A-Za-z0-9-]+', value), 'outside bounded Legacy fixture'
+                    need(re.fullmatch(r'[A-Za-z0-9-]+', value), 'outside bounded Legacy fixture')
                     natural = 'd' + value + '.jpg'
                 occurrences.append((eid, field, slot, natural, size, digest))
-        assert set(excluded) <= seen
-    assert len(occurrences) == COUNTS[name], 'fixture occurrence count changed'
+        need(set(excluded) <= seen, 'ZIP fixture predicate failed')
+    need(len(occurrences) == COUNTS[name], 'fixture occurrence count changed')
     # Documented Legacy-style suffix policy: reserve all natural names first.
     reserved = {o[3].casefold() for o in occurrences}
     assigned = {}
@@ -81,14 +86,14 @@ def expected_members(manifest, case, rows, name):
 
 
 def check_archive(archive, expected):
-    assert archive.stat().st_size > 100, 'empty ZIP response'
+    need(archive.stat().st_size > 100, 'empty ZIP response')
     actual = {}
     seen = set()
     with zipfile.ZipFile(archive) as z:
         for info in z.infolist():
             name = info.filename
-            assert '/' not in name and '\\' not in name and name not in ('', '.', '..')
-            assert name.casefold() not in seen, 'duplicate portable path'
+            need('/' not in name and '\\' not in name and name not in ('', '.', '..'), 'ZIP fixture predicate failed')
+            need(name.casefold() not in seen, 'duplicate portable path')
             seen.add(name.casefold())
             digest = hashlib.sha256()
             total = 0
@@ -96,9 +101,9 @@ def check_archive(archive, expected):
                 while chunk := member.read(65536):
                     digest.update(chunk)
                     total += len(chunk)
-            assert total == info.file_size
+            need(total == info.file_size, 'ZIP fixture predicate failed')
             actual[name] = (total, digest.hexdigest())
-    assert actual == expected, 'wrong name/size/bytes association or occurrence count'
+    need(actual == expected, 'wrong name/size/bytes association or occurrence count')
     return list(actual)
 
 
