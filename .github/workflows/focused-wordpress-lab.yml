@@ -1,111 +1,76 @@
-name: Focused WordPress engineering laboratory
+name: Focused nonpublishing staged Consumer witness
 on:
   push:
-    branches: ['experiment/gfbrc-*']
+    branches: ['experiment/gfbrc-12-staged-consumer-witness']
 permissions:
   contents: read
+  actions: read
 jobs:
-  focused:
-    name: Focused engineering experiment (not formal qualification)
+  staged-witness:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      BRC_WP_PATH: /tmp/brc-wordpress
-      BRC_LAB_DIR: /tmp/brc-lab
-      BRC_WP_CLI: /tmp/brc-wp-cli.phar
-      BRC_BASE_URL: http://127.0.0.1:8080
-      GPP_FIXTURE_COMMIT: fd661f562e52b68542ea12126842709ea8916114
-      GF_SHA256: 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b
-      GF_SIZE: '5300290'
-      # Versioned WordPress.org distribution, NOT the upstream GitHub source checkout.
-      BULK_ZIP_URL: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip
+    timeout-minutes: 20
+    services:
+      database:
+        image: mariadb:11.4.8@sha256:bc474f00629f0123c10f9e1bca193a45d18af15a274cf0656acda64f1086c3b6
+        env:
+          MARIADB_ROOT_PASSWORD: brc-consumer-ci-only
+          MARIADB_DATABASE: wordpress
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mariadb-admin ping -h 127.0.0.1 -uroot -pbrc-consumer-ci-only --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
-      - name: Check out exact experiment revision
-        id: checkout
+      - name: Check out experiment harness
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
+          path: experiment
           persist-credentials: false
-          fetch-depth: 0 # Needed only for the pinned pre-EXT-001 rollback lifecycle test.
-
-      - name: Verify exact experiment checkout
-        id: target
-        shell: bash
+      - name: Check out immutable subject
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 483e55fcba09b45a4d8be326a7eaedee30d03981
+          path: subject
+          persist-credentials: false
+      - name: Bind both checkouts and initialize safe evidence
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "rezahh107/GF-Bulk-Rename-Counter"
+          test "$GITHUB_REPOSITORY_ID" = 1423649081
           test "$GITHUB_EVENT_NAME" = push
-          [[ "$GITHUB_REF" == refs/heads/experiment/gfbrc-* ]]
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test -z "$(git status --porcelain)"
-          echo "Checked out target HEAD: $(git rev-parse HEAD) TREE: $(git rev-parse HEAD^{tree})"
-          test ! -e "$BRC_LAB_DIR"
-          test ! -e "$BRC_WP_PATH"
-          mkdir -p "$BRC_WP_PATH" "$BRC_LAB_DIR" "$BRC_LAB_DIR/reports" "$BRC_LAB_DIR/private-step-logs"
-          chmod 700 "$BRC_LAB_DIR"
-
-      - name: Check shared shell syntax and scenario syntax
-        run: |
-          set -euo pipefail
-          for p in tests/lab/provision/*.sh tests/lab/scenario.sh; do bash -n "$p"; done
-
-      - name: Set up pinned PHP with ZIP and MySQL extensions
-        id: php_setup
-        shell: bash
-        timeout-minutes: 18
-        run: bash tests/lab/provision/php_setup.sh
-
-      - name: Install WordPress 6.8.3 and checksum-verified WP-CLI
-        id: wordpress
-        shell: bash
-        run: bash tests/lab/provision/wordpress.sh
-
-      - name: Acquire authentic plugin distributions and assert identities
-        id: packages
-        shell: bash
-        run: bash tests/lab/provision/packages.sh
-
-      - name: Build real installable target ZIP and assert its source binding
-        id: build
-        shell: bash
-        run: bash tests/lab/provision/build.sh
-
-      - name: Activate real dependencies and install the generated target ZIP
-        id: activate
-        shell: bash
-        run: bash tests/lab/provision/activate.sh
-
-      - name: Verify installed subject and record experiment identity
-        id: identity
-        run: |
-          set -euo pipefail
-          python3 tests/lab/identity.py
-
-      - name: Execute checked-in focused scenario
-        id: scenario
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash tests/lab/scenario.sh > "$BRC_LAB_DIR/private-step-logs/focused.log" 2>&1
-
-      - name: Collect bounded scenario evidence
-        if: always()
+          test "$GITHUB_REF" = refs/heads/experiment/gfbrc-12-staged-consumer-witness
+          test "$(git -C experiment rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C subject rev-parse HEAD)" = "483e55fcba09b45a4d8be326a7eaedee30d03981"
+          test "$(git -C subject rev-parse HEAD^{tree})" = "5d3b6c1fcb14e4c25ad6b939880444246cb87387"
+          test -z "$(git -C subject status --porcelain)"
+          test -z "$(git -C experiment status --porcelain)"
+          mkdir "$RUNNER_TEMP/staged-witness-public"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/staged-witness-public/experiment-head.txt"
+          git -C experiment rev-parse HEAD^{tree} > "$RUNNER_TEMP/staged-witness-public/experiment-tree.txt"
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
+        with:
+          php-version: '8.2.34'
+          extensions: zip, mysqli
+          coverage: none
+      - name: Retrieve exact qualified CI artifact (read only)
         env:
-          SCENARIO_OUTCOME: ${{ steps.scenario.outcome }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 tests/lab/evidence.py
-
-      - name: Clean up disposable database container
-        if: always()
-        shell: bash
-        run: bash tests/lab/provision/cleanup.sh
-
-      - name: Preserve only validated focused evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16323449112/zip" > "$RUNNER_TEMP/qualified-ci.zip"
+          echo "4a6313d58504990391029ff81d2070785e3b4e4ea90e35b7effa2840230cfd8b  $RUNNER_TEMP/qualified-ci.zip" | sha256sum -c -
+      - name: Exercise unchanged prepare and activate with integrity rejection
+        working-directory: subject
+        env:
+          DB_SERVICE_ID: ${{ job.services.database.id }}
+        run: |
+          set -euo pipefail
+          env -u GH_TOKEN -u GITHUB_TOKEN python3 ../experiment/tests/lab/staged-consumer-witness.py
+      - name: Preserve bounded observations only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: focused-lab-${{ github.run_id }}-${{ github.run_attempt }}
+          name: staged-consumer-witness-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staged-witness-public/
           if-no-files-found: error
           retention-days: 14
-          path: /tmp/brc-lab/focused-public/
