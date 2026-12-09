@@ -1,4 +1,5 @@
 """Published 2.3.2 and latest public 2.4.0 -> exact candidate, disposable WP lab."""
+import ast
 import hashlib
 import http.client
 import io
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 import urllib.parse
 import zipfile
 
@@ -21,9 +23,63 @@ wp_command = [os.environ['BRC_PHP_BIN'], os.environ['BRC_WP_CLI'], '--path='+str
 fixture = Path(__file__).with_name('new-mutate.php')
 snapshot_path = lab/'new-lifecycle-expected.json'
 
+# This report is surfaced by the existing lifecycle step's ERR trap. Only
+# fixed source predicates, bounded counts/booleans and source locations are
+# emitted; no raw subprocess output, state, paths, tokens or receipts.
+def safe_event(case, **fields):
+    with (lab/'lifecycle-semantic-safe.jsonl').open('a') as out:
+        out.write(json.dumps({'case':case, **fields},sort_keys=True)+'\n')
+
+
+def failure_witness(exc, phase):
+    sources={Path(__file__).resolve():'DRIVER',
+             Path(__file__).with_name('new_lifecycle_oracle.py').resolve():'ORACLE'}
+    fixed=set()
+    for path in sources:
+        for node in ast.walk(ast.parse(path.read_text())):
+            if (isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and
+                node.func.id=='need' and len(node.args)==2 and
+                isinstance(node.args[1],ast.Constant) and isinstance(node.args[1].value,str)):
+                fixed.add(node.args[1].value)
+    frames=[{'file':sources[Path(f.filename).resolve()],'line':f.lineno}
+            for f in traceback.extract_tb(exc.__traceback__)
+            if Path(f.filename).resolve() in sources]
+    kind=type(exc).__name__
+    if kind not in ('AssertionError','RuntimeError','KeyError','ValueError','TypeError',
+                    'FileNotFoundError','PermissionError','TimeoutExpired','JSONDecodeError',
+                    'OSError','BadZipFile'):
+        kind='OtherError'
+    # Exception arguments can be sensitive; match only a fixed assertion.
+    reason=str(exc) if str(exc) in fixed else 'UNCLASSIFIED'
+    safe_event('lifecycle_failure',phase=phase,exception_type=kind,
+               predicate=reason,frames=frames[-6:])
+
+
+def safe_excepthook(kind, exc, tb):
+    failure_witness(exc,'UNHANDLED')
+    sys.__excepthook__(kind,exc,tb) # existing private log and exit retained
+
+
+sys.excepthook=safe_excepthook
+
 
 def cli(*args, env=None):
     result = subprocess.run(wp_command+list(args), env=env, capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        fixed_php={
+            'Disposable lifecycle witness required':'WITNESS_CONTEXT',
+            'Wrong lifecycle witness form':'WRONG_FORM',
+            'Missing lifecycle history':'MISSING_HISTORY',
+            'Invalid lifecycle state or operation identity':'INVALID_STATE',
+            'Invalid fixture table':'INVALID_TABLE',
+            'Incomplete lifecycle Entry inventory':'INCOMPLETE_ENTRIES',
+            'Wrong lifecycle Entry identity':'WRONG_ENTRY',
+            'Disposable authentic lifecycle lab required':'LIFECYCLE_CONTEXT',
+            'Lifecycle fixture identity changed':'FIXTURE_IDENTITY',
+        }
+        reason=next((v for k,v in fixed_php.items() if k in result.stderr),'UNCLASSIFIED')
+        command=args[0] if args[0] in ('eval-file','plugin','option') else 'OTHER'
+        safe_event('lifecycle_cli_failure',command=command,exit=result.returncode,reason=reason)
     need(result.returncode == 0, 'lifecycle WP-CLI failed: '+args[0])
     return result.stdout
 
@@ -46,6 +102,25 @@ def states():
 
 def browser_expected(snapshot):
     expected=json.loads((lab/'new-browser-lifecycle-expected.json').read_text())
+    c=snapshot['coverage']; p=snapshot['pending']
+    # Record each comparison independently before the unchanged strict oracle.
+    rev, known, covered=coverage(c)
+    binding_before=pending(p)
+    safe_event('browser_baseline_comparison',revision=rev,
+        known_count=len(known),covered_count=len(covered),entry_count=len(snapshot['entry_ids']),
+        revision_matches=rev==expected['rev'],
+        known_matches=known==frozenset(expected['known']),
+        covered_matches=covered==frozenset(expected['covered']),
+        pending_ids_match=binding_before[5]==tuple(expected['ids']),
+        pending_all_match=binding_before[6]==frozenset(expected['all_ids']),
+        status_matches=binding_before[0]==expected['status'],
+        receipt_matches=binding_before[-1]==expected['receipt'],
+        entry_ids_match=snapshot['entry_ids']==expected['entry_ids'],
+        form_matches=snapshot['form']==expected['form'],
+        operation_matches=binding_before[1]==expected['id_hash'],
+        user_matches=binding_before[2]==expected['user'],
+        pending_form_matches=binding_before[3]==expected['form'],
+        counts_match=binding_before[7:10]==(1,0,False))
     binding=assert_expected(snapshot, **{k:expected[k] for k in ('rev','known','covered','status','ids','all_ids','receipt')})
     need(snapshot['form']==expected['form'] and snapshot['entry_ids']==expected['entry_ids'] and
          binding[1]==expected['id_hash'] and binding[2]==expected['user'] and binding[3]==expected['form'] and
@@ -111,6 +186,7 @@ subject = 'gf-bulk-rename-counter/includes/class-new_download.php'
 def install(archive, version):
     with zipfile.ZipFile(archive) as package:
         expected = hashlib.sha256(package.read(subject)).hexdigest()
+    safe_event('lifecycle_install_start',package=('OLD_PUBLIC' if archive==old_zip else 'LATEST_PUBLIC' if archive==latest_zip else 'CANDIDATE'))
     cli('plugin','install',str(archive),'--force','--activate')
     need(cli('plugin','get','gf-bulk-rename-counter','--field=version').strip()==version,
          'wrong installed lifecycle version')
@@ -196,8 +272,11 @@ need(bytes_a!=bytes_c,'distinct lifecycle source fixtures required')
 candidate_installed=False
 auth_created=False
 try:
+    safe_event('lifecycle_boundary',phase='BROWSER_BASELINE')
     browser_baseline=browser_expected(state(False))
+    safe_event('lifecycle_boundary',phase='ORIGINAL_SOURCES')
     verify_sources()
+    safe_event('lifecycle_boundary',phase='OLD_PUBLIC_INSTALL')
     old_runtime=install(old_zip,'2.3.2')
     preserved_browser(browser_baseline)
     s=mutate('setup_lifecycle')
@@ -286,6 +365,9 @@ try:
     snapshot_path.write_text(json.dumps(final_forms,sort_keys=True))
     snapshot_path.chmod(0o600)
     print('PASS_CANDIDATE_ONLY_NEW_ELIGIBLE_ENTRY_AND_ORIGINAL_UPLOADS_PRESERVED')
+except Exception as exc:
+    failure_witness(exc,'BEFORE_CLEANUP')
+    raise
 finally:
     if not candidate_installed:
         install(target_zip,target_version)
