@@ -19,7 +19,7 @@ const {chromium}=require('playwright-core');
   function mutate(action){
     const stdout=cp.execFileSync('php',[wpcli,'--path='+wp,'--user=bootstrap_admin',
       'eval-file','tests/production-candidate/new-mutate.php'],{
-        env:{...process.env,BRC_NEW_ACTION:action},encoding:'utf8',timeout:45000});
+        env:{...process.env,BRC_NEW_FIXTURE:'ack-'+locale,BRC_NEW_ACTION:action},encoding:'utf8',timeout:45000});
     const line=stdout.split(/\r?\n/).find(x=>x.startsWith('GFBRC_NEW_MUTATION '));
     if(!line)throw Error('GF fixture command failed: '+stdout.slice(-400));
     return JSON.parse(line.slice('GFBRC_NEW_MUTATION '.length));

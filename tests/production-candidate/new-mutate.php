@@ -5,27 +5,29 @@ $lab = getenv('BRC_LAB_DIR');
 $cases = json_decode(file_get_contents($lab . '/independent.json'), true, 512, JSON_THROW_ON_ERROR)['cases'];
 $action = (string)getenv('BRC_NEW_ACTION');
 $lifecycle = getenv('BRC_NEW_LIFECYCLE') === '1';
-$fixture_path = $lab . ($lifecycle ? '/new-lifecycle-form.json' : '/new-independent-form.json');
+require_once __DIR__.'/new-fixture-identity.php';
+$scope = getenv('BRC_NEW_FIXTURE');
+$scope = $scope === false || $scope === '' ? ($lifecycle ? 'upgrade' : 'browser') : $scope;
+[$fixture_path,$old_key,$zero_key,$fixture_title] = gfbrc_fixture_identity($lab,$scope,$lifecycle);
 $setup = $action === 'setup' || ($lifecycle && $action === 'setup_lifecycle');
 $form = $setup ? 0 : (int)(json_decode(file_get_contents($fixture_path), true)['form'] ?? 0);
-$old_key = $lab . ($lifecycle ? '/new-lifecycle-inactive-id' : '/new-preexisting-inactive-id');
 if ($lifecycle && (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_WORKFLOW') !== 'Native WordPress ZIP qualification' ||
     $lab !== '/tmp/brc-lab' || get_bloginfo('name') !== 'Synthetic BRC Lab' || home_url() !== 'http://127.0.0.1:8080')) {
     throw new RuntimeException('Disposable authentic lifecycle lab required');
 }
-if ($lifecycle && !$setup) {
+if (!$setup) {
     $fixture_form = GFAPI::get_form($form);
-    if (!is_array($fixture_form) || ($fixture_form['title'] ?? null) !== 'GFBRC lifecycle upgrade') {
-        throw new RuntimeException('Lifecycle fixture identity changed');
+    if (!is_array($fixture_form) || ($fixture_form['title'] ?? null) !== $fixture_title) {
+        throw new RuntimeException('NEW fixture identity changed');
     }
 }
 $source = GFAPI::get_entry((int)$cases['one']['entry_ids'][0]);
 $url = (string)$source['1'];
 $report = ['form' => $form, 'action' => $action];
 if ($setup) {
-    if ($lifecycle && is_file($fixture_path)) { throw new RuntimeException('Lifecycle fixture already exists'); }
+    if (file_exists($fixture_path)) { throw new RuntimeException('NEW fixture already bound'); }
     $form = GFAPI::add_form([
-        'title' => $lifecycle ? 'GFBRC lifecycle upgrade' : 'GFBRC NEW isolated browser 154',
+        'title' => $fixture_title,
         'fields' => [
             ['id' => 1, 'type' => 'fileupload', 'label' => 'Single'],
             ['id' => 2, 'type' => 'fileupload', 'label' => 'Multiple', 'multipleFiles' => true],
@@ -49,7 +51,7 @@ if ($setup) {
         if (is_wp_error($id) || (int)$id < 1) { throw new RuntimeException('Isolated NEW fixture creation failed'); }
         $entry_ids[] = (int)$id;
     }
-    file_put_contents($fixture_path, wp_json_encode(['form' => $form]));
+    gfbrc_fixture_bind($fixture_path,$form);
     $report['form'] = $form;
     $report['entries'] = $lifecycle ? 1 : 154;
     $report['files'] = $lifecycle ? 1 : 155;
@@ -65,6 +67,7 @@ if ($setup) {
 } elseif ($action === 'restore_old_with_upload') {
     $old = (int)file_get_contents($old_key);
     $entry = GFAPI::get_entry($old);
+    if (!is_array($entry) || (int)$entry['form_id'] !== $form) { throw new RuntimeException('Wrong inactive fixture Entry'); }
     $entry['status'] = 'active';
     $entry['1'] = $url;
     $ok = GFAPI::update_entry($entry);
@@ -87,11 +90,13 @@ if ($setup) {
     if (is_wp_error($id)) { throw new RuntimeException($id->get_error_message()); }
     $report['id'] = (int)$id;
     if ($action === 'add_zero') {
-        file_put_contents($lab . ($lifecycle ? '/new-lifecycle-zero-id' : '/new-latest-zero-id'), (string)(int)$id);
+        file_put_contents($zero_key, (string)(int)$id);
     }
     $report['backdated'] = $action === 'add_backdated' && (GFAPI::get_entry((int)$id)['date_created'] ?? '') === $row['date_created'];
 } elseif ($action === 'attach_latest_zero') {
-    $id = (int)file_get_contents($lab . '/new-latest-zero-id');
+    $id = (int)file_get_contents($zero_key);
+    $entry = GFAPI::get_entry($id);
+    if (!is_array($entry) || (int)$entry['form_id'] !== $form) { throw new RuntimeException('Wrong zero fixture Entry'); }
     $ok = GFAPI::update_entry_field($id, 1, $url);
     if (is_wp_error($ok) || $ok === false) {
         throw new RuntimeException('Could not mutate file-free Entry before confirmation');
@@ -107,6 +112,7 @@ if ($setup) {
     }
     $fixture_form = GFAPI::get_form($form);
     $title = $lifecycle ? 'GFBRC lifecycle upgrade' : 'GFBRC NEW isolated browser 154';
+    if ($scope !== ($lifecycle ? 'upgrade' : 'browser')) { throw new RuntimeException('Wrong lifecycle witness scope'); }
     if (!is_array($fixture_form) || ($fixture_form['title'] ?? null) !== $title) {
         throw new RuntimeException('Wrong lifecycle witness form');
     }

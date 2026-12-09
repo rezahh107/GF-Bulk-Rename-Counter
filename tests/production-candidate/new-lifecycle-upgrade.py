@@ -76,6 +76,8 @@ def cli(*args, env=None):
             'Wrong lifecycle Entry identity':'WRONG_ENTRY',
             'Disposable authentic lifecycle lab required':'LIFECYCLE_CONTEXT',
             'Lifecycle fixture identity changed':'FIXTURE_IDENTITY',
+            'NEW fixture identity changed':'FIXTURE_IDENTITY',
+            'Wrong lifecycle witness scope':'WRONG_SCOPE',
         }
         reason=next((v for k,v in fixed_php.items() if k in result.stderr),'UNCLASSIFIED')
         command=args[0] if args[0] in ('eval-file','plugin','option') else 'OTHER'
@@ -85,7 +87,7 @@ def cli(*args, env=None):
 
 
 def mutate(action, lifecycle=True):
-    out = cli('eval-file', str(fixture), env={**os.environ,'BRC_NEW_LIFECYCLE':'1' if lifecycle else '0','BRC_NEW_ACTION':action})
+    out = cli('eval-file', str(fixture), env={**os.environ,'BRC_NEW_LIFECYCLE':'1' if lifecycle else '0','BRC_NEW_FIXTURE':'upgrade' if lifecycle else 'browser','BRC_NEW_ACTION':action})
     marker = 'GFBRC_NEW_MUTATION '
     rows = [line[len(marker):] for line in out.splitlines() if line.startswith(marker)]
     need(len(rows)==1, 'lifecycle fixture witness missing: '+action)

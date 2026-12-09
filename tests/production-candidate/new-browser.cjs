@@ -20,7 +20,7 @@ const {chromium} = require('playwright-core');
   function mutate(action) {
     const res=cp.execFileSync('php',[wpcli,'--path='+wp,'--user=bootstrap_admin',
       'eval-file','tests/production-candidate/new-mutate.php'], {
-      env:{...process.env,BRC_NEW_ACTION:action},encoding:'utf8',timeout:30000});
+      env:{...process.env,BRC_NEW_FIXTURE:'browser',BRC_NEW_ACTION:action},encoding:'utf8',timeout:30000});
     const marker=res.split(/\r?\n/).find(s=>s.startsWith('GFBRC_NEW_MUTATION '));
     if(!marker)throw Error('Missing GF mutation: '+res.slice(-400));
     return JSON.parse(marker.replace('GFBRC_NEW_MUTATION ',''));

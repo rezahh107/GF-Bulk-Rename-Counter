@@ -17,6 +17,10 @@ $form_id = (int)$fixture['scenarios']['single']['form_id'];
 $new_fixture = getenv('BRC_LAB_DIR') . '/new-independent-form.json';
 $new_form_id = is_file($new_fixture)
     ? (int)(json_decode(file_get_contents($new_fixture), true)['form'] ?? 0) : 0;
+$expected_browser = json_decode(file_get_contents(getenv('BRC_LAB_DIR').'/new-browser-lifecycle-expected.json'), true, 512, JSON_THROW_ON_ERROR);
+if ($new_form_id <= 0 || ($expected_browser['form'] ?? null) !== $new_form_id) {
+    throw new RuntimeException('Original NEW fixture binding changed before lifecycle');
+}
 $new_key = $new_form_id ? 'gfbrc_new_coverage_' . $new_form_id : '';
 $pending_key = $new_form_id ? 'gfbrc_new_pending_' . $new_form_id : '';
 $upgrade_fixture = getenv('BRC_LAB_DIR') . '/new-lifecycle-form.json';
