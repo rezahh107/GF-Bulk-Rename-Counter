@@ -123,6 +123,8 @@ def install(archive, version):
                  p.is_file() and p.read_bytes()==package.read(item),'installed lifecycle package differs')
     need(hashlib.sha256((wp_path/'wp-content/plugins'/subject).read_bytes()).hexdigest()==expected,
          'installed lifecycle source differs from exact package')
+    with (lab/'lifecycle-semantic-safe.jsonl').open('a') as out:
+        out.write(json.dumps({'case':'installed_exact_package','version':version,'package_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'new_source_sha256':expected},sort_keys=True)+'\n')
     return version, expected
 
 

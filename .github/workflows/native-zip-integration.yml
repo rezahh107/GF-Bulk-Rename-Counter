@@ -691,7 +691,7 @@ jobs:
           set -euo pipefail
           exec 3>&1
           exec >"$BRC_LAB_DIR/private-step-logs/lifecycle.log" 2>&1
-          trap 'rc=$?; printf "%s %s\n" "$LINENO" "$rc" > "$BRC_LAB_DIR/private-step-logs/lifecycle.failure"; exit "$rc"' ERR
+          trap 'rc=$?; line=$LINENO; printf "%s %s\n" "$line" "$rc" > "$BRC_LAB_DIR/private-step-logs/lifecycle.failure"; printf "LIFECYCLE_FAILED line=%s exit=%s\n" "$line" "$rc" >&3; if [[ -f "$BRC_LAB_DIR/lifecycle-semantic-safe.jsonl" ]]; then cat "$BRC_LAB_DIR/lifecycle-semantic-safe.jsonl" >&3; fi; exit "$rc"' ERR
           php -l tests/production-candidate/settings-lifecycle.php
           lifecycle() {
             GFBRC_LIFECYCLE_PHASE="$1" php "$BRC_WP_CLI" --path="$BRC_WP_PATH" --user=bootstrap_admin eval-file tests/production-candidate/settings-lifecycle.php
@@ -772,6 +772,9 @@ jobs:
               "packages": "${{ steps.packages.outcome }}",
               "build": "${{ steps.build.outcome }}",
               "activate": "${{ steps.activate.outcome }}",
+              "batch_b": "${{ steps.batch_b.outcome }}",
+              "batch_c_parser": "${{ steps.batch_c_parser.outcome }}",
+              "batch_c_path": "${{ steps.batch_c_path.outcome }}",
               "host_confirmation": "${{ steps.host_confirmation.outcome }}",
               "fixtures": "${{ steps.fixtures.outcome }}",
               "hook_probe": "${{ steps.hook_probe.outcome }}",

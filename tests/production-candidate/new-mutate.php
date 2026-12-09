@@ -207,4 +207,4 @@ PHP;
 } else {
     throw new RuntimeException('Invalid NEW fixture mutation action');
 }
-echo 'GFBRC_NEW_MUTATION ' . wp_json_encode($report) . PHP_EOL;
+echo 'GFBRC_NEW_MUTATION ' . wp_json_encode($report, JSON_PRESERVE_ZERO_FRACTION) . PHP_EOL;
