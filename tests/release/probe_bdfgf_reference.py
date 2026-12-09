@@ -38,7 +38,11 @@ for name, hashes in sorted(files.items()):
     if not isinstance(hashes, dict):
         raise ValueError('unexpected file checksum schema')
     sha = hashes.get('sha256')
-    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', sha):
+    values = [sha] if isinstance(sha, str) else sha
+    if not isinstance(values, list) or not 1 <= len(values) <= 16 or not all(
+            isinstance(value, str) and re.fullmatch(r'[0-9a-fA-F]{64}', value) for value in values):
+        print(json.dumps({'file': name, 'sha256_type': type(sha).__name__,
+                          'hash_fields': sorted(k for k in hashes if re.fullmatch(r'[A-Za-z0-9_-]{1,40}', k))}, sort_keys=True))
         raise ValueError('official file SHA-256 absent or malformed')
-    print(json.dumps({'file': name, 'sha256': sha.lower()}, sort_keys=True))
+    print(json.dumps({'file': name, 'sha256': sorted(set(value.lower() for value in values))}, sort_keys=True))
 print('OFFICIAL_REFERENCE_OBSERVED_NOT_ADMITTED', len(files))
