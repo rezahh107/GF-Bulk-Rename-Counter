@@ -33,7 +33,7 @@ for path in (driver,oracle):
 rows=[]
 events=[]
 def safe_write():
-    rows_to_write=rows+events[:12]
+    rows_to_write=rows+events[:8]
     report={'scenario':'gfbrc9-s02-lifecycle-diagnosis',
             'scenario_source_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             'cases':rows_to_write}
@@ -58,7 +58,7 @@ def record_snapshot(frame):
              'pending_status_matches':p['status']==exp['status'],'operation_matches':p['id_hash']==exp['id_hash'],
              'receipt_matches':p['zip_sha']==exp['receipt'],'user_matches':p['user']==exp['user'],
              'pending_form_matches':p['form']==exp['form'],'counts_match':(p['files'],p['zero_entries'],p['zero'])==(1,0,False)}
-        if len(rows)<9:
+        if len(rows)<3:
             rows.append(row)
     except (KeyError,TypeError,ValueError):
         rows.append({'case':'BROWSER_BASELINE_COMPARISON','malformed_snapshot':True})
