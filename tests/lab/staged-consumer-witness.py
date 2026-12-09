@@ -54,6 +54,39 @@ def call(label, args, expected=0):
 def out(label, args):
     return call(label, args).stdout.decode().strip()
 
+def runtime_accepted(runtime):
+    return (isinstance(runtime.get("version"), str) and
+            re.fullmatch(r"8\.2\.(?:0|[1-9][0-9]*)", runtime["version"]) is not None and
+            runtime.get("zip") is True and runtime.get("mysqli") is True)
+
+
+def check_runtime_predicate():
+    cases = [("8.2.34", True, True, True), ("8.2.36", True, True, True),
+             ("8.2.0", True, True, True), ("8.2.99", True, True, True),
+             ("8.3.0", True, True, False), ("8.1.33", True, True, False),
+             ("8.2.36RC1", True, True, False), ("8.2.36-dev", True, True, False),
+             ("8.2.36", False, True, False), ("8.2.36", True, False, False),
+             ("8.2.36", 1, True, False), (None, True, True, False)]
+    results = [runtime_accepted({"version": v, "zip": z, "mysqli": m}) is expected
+               for v, z, m, expected in cases]
+    report["host_predicate_controls"] = {"passed": sum(results), "total": len(results)}
+    save()
+    need(all(results), "HOST_PREDICATE_CONTROL")
+
+
+def observe_runtime(label, baseline=None):
+    code = 'echo json_encode(["version"=>PHP_VERSION,"zip"=>extension_loaded("zip"),"mysqli"=>extension_loaded("mysqli"),"binary"=>realpath(PHP_BINARY),"binary_sha256"=>hash_file("sha256",PHP_BINARY),"version_id"=>PHP_VERSION_ID,"sapi"=>PHP_SAPI,"zts"=>PHP_ZTS,"debug"=>PHP_DEBUG]);'
+    observed = json.loads(out("php_runtime_" + label, ["php", "-r", code]))
+    observed["build"] = out("php_build_" + label, ["php", "-v"]).splitlines()[0]
+    report.setdefault("runtime_observations", {})[label] = observed
+    save()
+    need(runtime_accepted(observed), "WRONG_PHP")
+    need(isinstance(observed["binary"], str) and re.fullmatch(r"[0-9a-f]{64}", observed["binary_sha256"]) is not None and observed["sapi"] == "cli", "WRONG_PHP_BINARY")
+    if baseline is not None:
+        need(observed == baseline, "PHP_RUNTIME_DRIFT")
+    return observed
+
+
 def wpcli(label, *args):
     return out(label, ["php", str(stage/"wp-cli.phar"), "--path="+str(wp), *args])
 
@@ -106,13 +139,18 @@ try:
                          "validator_sha256":sha(Path("scripts/release/bdfgf_identity.py"))}
     need(report["subject"]["script_blob"]=="2bd0537c867f08f8d6773df90d03e2333a0f003d" and report["subject"]["contract_blob"]=="ba2dd8c16dd52819b82d075477a8390b5df5c907","SUBJECT_BLOB_MISMATCH")
     phase = "host"
-    runtime = json.loads(out("php_runtime",["php","-r",'echo json_encode(["version"=>PHP_VERSION,"zip"=>extension_loaded("zip"),"mysqli"=>extension_loaded("mysqli")]);']))
-    need(runtime=={"version":"8.2.34","zip":True,"mysqli":True},"WRONG_PHP")
     os_release = dict(line.split("=",1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
-    need(os_release["VERSION_ID"].strip('"')=="24.04","WRONG_RUNNER")
+    report["host"] = {"ubuntu":os_release["VERSION_ID"].strip('"'),"runner_image":os.environ.get("ImageVersion","unreported")}
+    save()
+    check_runtime_predicate()
+    runtime = observe_runtime("initial")
+    report["host"]["php"] = runtime
+    save()
+    need(report["host"]["ubuntu"]=="24.04","WRONG_RUNNER")
     image = out("db_image",["docker","inspect","--format","{{.Config.Image}}",os.environ["DB_SERVICE_ID"]])
     need(image=="mariadb:11.4.8@sha256:bc474f00629f0123c10f9e1bca193a45d18af15a274cf0656acda64f1086c3b6","WRONG_DB_IMAGE")
-    report["host"] = {"php":runtime,"ubuntu":os_release["VERSION_ID"].strip('"'),"runner_image":os.environ.get("ImageVersion","unreported"),"db_image":image}
+    report["host"]["db_image"] = image
+    save()
     phase = "qualified_artifact"
     outer = root/"qualified-ci.zip"
     need(sha(outer)==OUTER_SHA,"WRONG_OUTER")
@@ -129,7 +167,9 @@ try:
     call("release_validate",["python3","scripts/release/release.py","validate","--zip",str(product),"--checksum",str(dest/(zname+".sha256")),"--manifest",str(dest/(zname+".manifest.json")),"--expected-head",H])
     report["artifact"]={"id":16323449112,"outer_sha256":sha(outer),"zip_sha256":sha(product),"manifest_sha256":sha(dest/(zname+".manifest.json")),"substitution":"exact qualified CI artifact, not public Release"}
     phase = "prepare"
+    observe_runtime("before_prepare", runtime)
     call("prepare",["bash",str(script),"prepare"])
+    observe_runtime("after_prepare", runtime)
     wp_version = wpcli("wp_version","core","version")
     cli_version = out("wp_cli_version",["php",str(stage/"wp-cli.phar"),"--version"])
     need(wp_version=="6.8.3" and cli_version=="WP-CLI 2.12.0","WRONG_WP_OR_CLI")
@@ -146,6 +186,7 @@ try:
     report["prepared"]={"wordpress":wp_version,"wp_cli":cli_version,"files":before,"dependencies":dep,"site":site,"product_absent":True,"admission":receipt}
     save()
     phase = "negative"
+    observe_runtime("before_negative", runtime)
     bulk = stage/"bulk-authentic.zip"
     original = bulk.read_bytes()
     try:
@@ -167,8 +208,10 @@ try:
     report["negative"]["restored"]=restored
     save()
     phase = "activate"
+    observe_runtime("before_activate", runtime)
     # bash trace is private; project only a bounded invocation summary.
     good=call("activate",["bash","-x",str(script),"activate",str(product),"2.4.1"])
+    observe_runtime("after_activate", runtime)
     trace=good.stdout.decode(errors="replace").splitlines()
     commands=[s for s in trace if re.match(r"^\++ ",s)]
     downloads=[s for s in commands if re.search(r"\b(curl|wget)\b|\bcore download\b",s)]
