@@ -40,19 +40,22 @@ def need(ok, code):
     if not ok:
         raise RuntimeError(code)
 
-def call(label, args, expected=0):
+def call(label, args, expected=0, *, separate_stderr=False):
     # Full subprocess output remains private to the disposable runner.
-    x = subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    x = subprocess.run(args, env=env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE if separate_stderr else subprocess.STDOUT,
                        timeout=240, check=False)
     (private / (label + ".log")).write_bytes(x.stdout)
+    if separate_stderr:
+        (private / (label + ".stderr.log")).write_bytes(x.stderr)
     report["operations"].append({"label": label, "exit": x.returncode})
     save()
     if expected is not None:
         need(x.returncode == expected, "EXIT_" + label)
     return x
 
-def out(label, args):
-    return call(label, args).stdout.decode().strip()
+def out(label, args, *, separate_stderr=False):
+    return call(label, args, separate_stderr=separate_stderr).stdout.decode().strip()
 
 def runtime_accepted(runtime):
     return (isinstance(runtime.get("version"), str) and
@@ -181,9 +184,14 @@ try:
     dep = dependency_snapshot("before")
     site = identity("before")
     need(site["marker"]==marker,"MARKER_WRITE_FAILED")
-    receipt = json.loads(out("bulk_admission",["python3","scripts/release/bdfgf_identity.py",str(stage/"bulk-authentic.zip")]))
+    report["prepared"]={"wordpress":wp_version,"wp_cli":cli_version,"files":before,"dependencies":dep,"site":site,"product_absent":True}
+    save()
+    # The unchanged validator emits the preliminary receipt on stderr and the
+    # final admitted receipt on stdout. Keep both private channels separate.
+    receipt = json.loads(out("bulk_admission",["python3","scripts/release/bdfgf_identity.py",str(stage/"bulk-authentic.zip")],separate_stderr=True))
     need(receipt["status"]=="BDFGF_CONTENT_ADMITTED" and len(receipt["files"])==37,"BULK_ADMISSION")
-    report["prepared"]={"wordpress":wp_version,"wp_cli":cli_version,"files":before,"dependencies":dep,"site":site,"product_absent":True,"admission":receipt}
+    need(receipt["archive_sha256"]==before["bulk-authentic.zip"]["sha256"] and receipt["archive_bytes"]==before["bulk-authentic.zip"]["bytes"] and receipt["contract_sha256"]==report["subject"]["contract_sha256"],"BULK_RECEIPT_IDENTITY")
+    report["prepared"]["admission"] = receipt
     save()
     phase = "negative"
     observe_runtime("before_negative", runtime)
