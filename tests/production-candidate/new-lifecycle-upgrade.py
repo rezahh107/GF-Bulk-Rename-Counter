@@ -15,7 +15,10 @@ from new_lifecycle_oracle import assert_expected, assert_preserved, assert_prese
 lab = Path(os.environ['BRC_LAB_DIR'])
 wp_path = Path(os.environ['BRC_WP_PATH'])
 need(lab == Path('/tmp/brc-lab') and wp_path == Path('/tmp/brc-wordpress') and
-     os.environ.get('GITHUB_WORKFLOW') == 'Native WordPress ZIP qualification',
+     (os.environ.get('GITHUB_WORKFLOW') == 'Native WordPress ZIP qualification' or
+      (os.environ.get('GITHUB_WORKFLOW') == 'Focused WordPress engineering laboratory' and
+       os.environ.get('GITHUB_EVENT_NAME') == 'push' and
+       os.environ.get('GITHUB_REF') == 'refs/heads/experiment/gfbrc-9-s02-lifecycle-diagnosis-20261209')),
      'disposable lifecycle environment required')
 wp_command = [os.environ['BRC_PHP_BIN'], os.environ['BRC_WP_CLI'], '--path='+str(wp_path), '--user=bootstrap_admin', '--quiet']
 fixture = Path(__file__).with_name('new-mutate.php')

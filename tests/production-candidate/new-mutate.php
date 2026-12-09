@@ -9,7 +9,9 @@ $fixture_path = $lab . ($lifecycle ? '/new-lifecycle-form.json' : '/new-independ
 $setup = $action === 'setup' || ($lifecycle && $action === 'setup_lifecycle');
 $form = $setup ? 0 : (int)(json_decode(file_get_contents($fixture_path), true)['form'] ?? 0);
 $old_key = $lab . ($lifecycle ? '/new-lifecycle-inactive-id' : '/new-preexisting-inactive-id');
-if ($lifecycle && (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_WORKFLOW') !== 'Native WordPress ZIP qualification' ||
+if ($lifecycle && (!defined('WP_CLI') || !WP_CLI || !(getenv('GITHUB_WORKFLOW') === 'Native WordPress ZIP qualification' ||
+        (getenv('GITHUB_WORKFLOW') === 'Focused WordPress engineering laboratory' &&
+         getenv('GITHUB_EVENT_NAME') === 'push' && getenv('GITHUB_REF') === 'refs/heads/experiment/gfbrc-9-s02-lifecycle-diagnosis-20261209')) ||
     $lab !== '/tmp/brc-lab' || get_bloginfo('name') !== 'Synthetic BRC Lab' || home_url() !== 'http://127.0.0.1:8080')) {
     throw new RuntimeException('Disposable authentic lifecycle lab required');
 }
@@ -100,7 +102,9 @@ if ($setup) {
 } elseif ($action === 'read_lifecycle_snapshot') {
     // Strictly read both synthetic forms' DB state, independently of the
     // installed product's state decoder, including JSON object/list types.
-    if (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_WORKFLOW') !== 'Native WordPress ZIP qualification' ||
+    if (!defined('WP_CLI') || !WP_CLI || !(getenv('GITHUB_WORKFLOW') === 'Native WordPress ZIP qualification' ||
+        (getenv('GITHUB_WORKFLOW') === 'Focused WordPress engineering laboratory' &&
+         getenv('GITHUB_EVENT_NAME') === 'push' && getenv('GITHUB_REF') === 'refs/heads/experiment/gfbrc-9-s02-lifecycle-diagnosis-20261209')) ||
         $lab !== '/tmp/brc-lab' || get_bloginfo('name') !== 'Synthetic BRC Lab' ||
         home_url() !== 'http://127.0.0.1:8080') {
         throw new RuntimeException('Disposable lifecycle witness required');
