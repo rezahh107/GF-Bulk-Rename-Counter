@@ -13,6 +13,7 @@ import urllib.parse
 import zipfile
 
 from new_lifecycle_oracle import assert_expected, assert_preserved, assert_preserved_forms, coverage, pending, need
+from lifecycle_runtime_boundary import synchronize_http_cache, runtime_field
 
 lab = Path(os.environ['BRC_LAB_DIR'])
 wp_path = Path(os.environ['BRC_WP_PATH'])
@@ -205,14 +206,17 @@ need(hashlib.sha256(old_zip.read_bytes()).hexdigest()=='3908e30c9e137bc502f3c22e
      hashlib.sha256(latest_zip.read_bytes()).hexdigest()=='9a7017689562ae17e2934494e3bc581ad2a3c50811447b4d2d264e5846735648' and
      hashlib.sha256(target_zip.read_bytes()).hexdigest()!=hashlib.sha256(latest_zip.read_bytes()).hexdigest(), 'published/candidate package identity')
 target_version = os.environ['BRC_TARGET_VERSION']
+known_runtimes = {'CANDIDATE': expected_raw_runtime}
 def install(archive, version):
     global expected_raw_runtime
     with zipfile.ZipFile(archive) as package:
         expected = hashlib.sha256(package.read(subject)).hexdigest()
-    safe_event('lifecycle_install_start',package=('OLD_PUBLIC' if archive==old_zip else 'LATEST_PUBLIC' if archive==latest_zip else 'CANDIDATE'))
+    label = 'OLD_PUBLIC' if archive==old_zip else 'LATEST_PUBLIC' if archive==latest_zip else 'CANDIDATE'
+    safe_event('lifecycle_install_start',package=label)
     cli('plugin','install',str(archive),'--force','--activate')
     need(cli('plugin','get','gf-bulk-rename-counter','--field=version').strip()==version,
          'wrong installed lifecycle version')
+    php_files = []
     with zipfile.ZipFile(archive) as package:
         for item in package.infolist():
             if item.is_dir():
@@ -220,10 +224,17 @@ def install(archive, version):
             p=wp_path/'wp-content/plugins'/item.filename
             need(p.resolve().is_relative_to(wp_path/'wp-content/plugins/gf-bulk-rename-counter') and
                  p.is_file() and p.read_bytes()==package.read(item),'installed lifecycle package differs')
+            if item.filename.endswith('.php'):
+                php_files.append(item.filename)
     need(hashlib.sha256((wp_path/'wp-content/plugins'/subject).read_bytes()).hexdigest()==expected,
          'installed lifecycle source differs from exact package')
     with (lab/'lifecycle-semantic-safe.jsonl').open('a') as out:
         out.write(json.dumps({'case':'installed_exact_package','version':version,'package_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'new_source_sha256':expected},sort_keys=True)+'\n')
+    # WP-CLI and the HTTP worker have distinct opcode caches. Establish the
+    # verified package as the HTTP test subject before any lifecycle operation.
+    known_runtimes[label] = (version, expected)
+    cache_receipt = synchronize_http_cache(wp_path, php_files)
+    safe_event('lifecycle_http_cache_sync', package=label, **cache_receipt)
     expected_raw_runtime = (version, expected)
     return version, expected
 
@@ -237,9 +248,13 @@ def request(action, runtime, **extra):
             'Cookie':auth['cookie'],'Content-Type':'application/x-www-form-urlencoded','Connection':'close'})
         response = connection.getresponse()
         need(response.status==200,'lifecycle HTTP request rejected: '+action)
-        need(response.getheader('X-GFBRC-Lifecycle-Version')==runtime[0] and
-             response.getheader('X-GFBRC-Lifecycle-Source')==runtime[1],
-             'wrong lifecycle runtime consumer: '+action)
+        observed_version = response.getheader('X-GFBRC-Lifecycle-Version')
+        observed_source = response.getheader('X-GFBRC-Lifecycle-Source')
+        safe_event('lifecycle_http_identity', action=action, expected_version=runtime[0],
+                   version=runtime_field(observed_version,runtime,0,known_runtimes),
+                   source=runtime_field(observed_source,runtime,1,known_runtimes))
+        need(observed_version==runtime[0] and observed_source==runtime[1],
+             'wrong lifecycle runtime consumer')
         payload = response.read()
         if action=='download':
             need(response.getheader('Content-Type')=='application/zip','lifecycle download not ZIP')
