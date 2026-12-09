@@ -13,10 +13,8 @@ check_wp_cli() {
 check_packages() {
   test "$(stat -c '%s' "$gf")" = 5300290
   echo "542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b  $gf" | sha256sum -c -
-  # Preserve the old strict admission pending independent distribution provenance.
-  echo "f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4  $bulk" | sha256sum -c -
   unzip -tq "$gf"
-  unzip -tq "$bulk"
+  python3 scripts/release/bdfgf_identity.py "$bulk"
 }
 check_host() {
   test "$(php "$wp_cli" core version --path="$wp_path")" = 6.8.3
@@ -40,12 +38,12 @@ case "$mode" in
     php "$wp_cli" core download --path="$wp_path" --version=6.8.3 --force
     php "$wp_cli" core verify-checksums --path="$wp_path" --version=6.8.3
     curl -fsSL --retry 3 -o "$gf" https://raw.githubusercontent.com/rezahh107/Gravity-Presentation-Profiles/fd661f562e52b68542ea12126842709ea8916114/tests/fixtures/wu21-packages/gravityforms-3.1.1.1-owner-supplied-source-package.zip
-    curl -fsSL --retry 3 -o "$bulk" https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip
+    curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 8388608 -o "$bulk" https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip
     check_packages
     php "$wp_cli" config create --path="$wp_path" --dbname=wordpress --dbuser=root --dbpass=brc-consumer-ci-only --dbhost=127.0.0.1:3306 --skip-check
     php "$wp_cli" core install --path="$wp_path" --url=http://127.0.0.1:8080 --title="BRC Consumer Verification" --admin_user=bootstrap_admin --admin_password=brc-ci-only-2026 --admin_email=bootstrap@example.invalid --skip-email
     unzip -q "$gf" -d "$wp_path/wp-content/plugins"
-    unzip -q "$bulk" -d "$wp_path/wp-content/plugins"
+    python3 scripts/release/bdfgf_identity.py "$bulk" --extract-to "$wp_path/wp-content/plugins"
     php "$wp_cli" --path="$wp_path" plugin activate gravityforms bulk-download-for-gravity-forms
     check_host
     sha256sum "$wp_cli" "$gf" "$bulk" > "$root/admitted.sha256"

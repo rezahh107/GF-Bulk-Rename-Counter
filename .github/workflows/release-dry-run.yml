@@ -74,7 +74,3 @@ jobs:
           path: ${{ runner.temp }}/brc-release/
           if-no-files-found: error
           retention-days: 7
-
-      # Temporary, read-only GFBRC-12 evidence acquisition; remove after reference adjudication.
-      - name: Observe official BDFGF 4.2.0 checksum reference (not an admission gate)
-        run: python3 tests/release/probe_bdfgf_reference.py

@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +68,12 @@ set -eu
 if [[ "$*" == '-c -' ]]; then read -r digest filename; test -s "$filename"; else exec /usr/bin/sha256sum "$@"; fi
 ''',
                 'unzip': '#!/bin/bash\nexit 0\n',
+                'python3': '''#!/bin/bash
+set -eu
+[[ "$1" == scripts/release/bdfgf_identity.py && "$2" == */bulk-authentic.zip ]]
+test -f "$2"
+printf 'shared-admission %s\\n' "$*" >> "$CALLS"
+''',
                 'git': '#!/bin/bash\n[[ "$1" == hash-object ]] || exit 90\necho 77df109a1ad6d74c019f37bd419d178cae64d9e5\n',
             }
             for name, body in mocks.items():
@@ -89,9 +94,11 @@ if [[ "$*" == '-c -' ]]; then read -r digest filename; test -s "$filename"; else
                     downloaded = runner / 'public.zip'
                     downloaded.write_bytes(b'synthetic public package')
                     before = log.read_text().count('curl ')
+                    self.assertEqual(log.read_text().count('shared-admission '), 2)
                     result = subprocess.run(['/bin/bash', str(SCRIPT), 'activate', str(downloaded), '2.4.1'], env=env, capture_output=True, text=True, timeout=20)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(log.read_text().count('curl '), before)
+                    self.assertEqual(log.read_text().count('shared-admission '), 3)
                     self.assertIn('plugin install '+str(downloaded)+' --activate', log.read_text())
                     (runner/'brc-consumer-stage/bulk-authentic.zip').write_bytes(b'changed')
                     result = subprocess.run(['/bin/bash', str(SCRIPT), 'activate', str(downloaded), '2.4.1'], env=env, capture_output=True, text=True, timeout=20)

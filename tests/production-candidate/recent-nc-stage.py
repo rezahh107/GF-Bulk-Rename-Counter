@@ -426,9 +426,42 @@ def projection_specs(identity, event_head):
         return {'event_head':event_head,'source_restored':True,'archive_source_unmodified':True,'restored_engines':True,'innodb_snapshot_retained':True,'myisam_rejections':['guard','idle','concurrent'],'cases':rows}
     add('reports/qf-runtime-results.json','qf-runtime.py',runtime)
     def packages(raw):
-        lines=raw.splitlines(); required=[f"Source: {identity['head']}", 'GF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b','Bulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip','Bulk Download ZIP sha256: f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4','Bulk Download ZIP bytes: 56915','Installed BulkDownload.php upstream Git blob: 77df109a1ad6d74c019f37bd419d178cae64d9e5']
-        require(all(lines.count(x)==1 for x in required),'PACKAGE_IDENTITY_MISMATCH'); pattern=r'Installed BulkDownload\.php sha256: ([a-f0-9]{64})'; found=[m.group(1) for line in lines if (m:=re.fullmatch(pattern,line))];require(len(found)==1,'PACKAGE_SOURCE_DIGEST_MISSING')
-        return {'head':identity['head'],'gravity_forms_version':'3.1.1.1','gravity_forms_sha256':required[1].split()[-1],'bulk_version':'4.2.0','bulk_sha256':required[3].split()[-1],'bulk_bytes':56915,'bulk_source_git_blob':required[5].split()[-1],'bulk_source_sha256':found[0]}
+        lines=raw.splitlines()
+        gf='GF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b'
+        host_blob='77df109a1ad6d74c019f37bd419d178cae64d9e5'
+        required=[f"Source: {identity['head']}",gf,
+                  'Bulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip',
+                  'Installed BulkDownload.php upstream Git blob: '+host_blob]
+        require(all(lines.count(x)==1 for x in required),'PACKAGE_IDENTITY_MISMATCH')
+        def one(prefix):
+            found=[line[len(prefix):] for line in lines if line.startswith(prefix)]
+            require(len(found)==1,'PACKAGE_IDENTITY_MISMATCH')
+            return found[0]
+        archive_sha=one('Bulk Download ZIP sha256: ')
+        size=one('Bulk Download ZIP bytes: ')
+        host_sha=one('Installed BulkDownload.php sha256: ')
+        require(HEX.fullmatch(archive_sha) and re.fullmatch(r'[1-9][0-9]{0,7}',size)
+                and int(size)<=8*1024*1024 and HEX.fullmatch(host_sha),'PACKAGE_IDENTITY_MISMATCH')
+        receipt=json.loads(one('Bulk Download content admission: '))
+        contract_raw=(Path(__file__).resolve().parents[2]/'scripts/release/bdfgf-4.2.0.json').read_bytes()
+        contract=json.loads(contract_raw)
+        prefix='bulk-download-for-gravity-forms/'
+        expected={prefix+name:hashes for name,hashes in contract['files'].items()}
+        require(isinstance(receipt,dict) and set(receipt)=={'status','archive_sha256','archive_bytes','contract_sha256','repack_sha256','files'}
+                and receipt['status']=='BDFGF_CONTENT_ADMITTED' and receipt['archive_sha256']==archive_sha
+                and type(receipt['archive_bytes']) is int and receipt['archive_bytes']==int(size)
+                and receipt['contract_sha256']==sha(contract_raw)
+                and isinstance(receipt['repack_sha256'],str) and HEX.fullmatch(receipt['repack_sha256'])
+                and receipt['repack_sha256']!=archive_sha,'PACKAGE_IDENTITY_MISMATCH')
+        actual=receipt['files']
+        require(isinstance(actual,dict) and set(actual)==set(expected) and len(expected)==37
+                and all(isinstance(actual[name],str) and actual[name] in expected[name] for name in expected)
+                and host_sha==actual[prefix+'lib/Actions/BulkDownload.php'],'PACKAGE_IDENTITY_MISMATCH')
+        return {'head':identity['head'],'gravity_forms_version':'3.1.1.1','gravity_forms_sha256':gf.split()[-1],
+                'bulk_version':'4.2.0','bulk_sha256':archive_sha,'bulk_bytes':int(size),
+                'bulk_source_git_blob':host_blob,'bulk_source_sha256':host_sha,
+                'bulk_contract_sha256':receipt['contract_sha256'],'bulk_repack_sha256':receipt['repack_sha256'],
+                'bulk_member_hashes':actual}
     add('reports/package-identities.txt','native-zip-integration.yml package acquisition',packages)
     add('reports/recent-browser.txt','recent-browser.cjs',lambda raw:marker_report(raw,['PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER','PASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION']))
     def zeros(raw):
