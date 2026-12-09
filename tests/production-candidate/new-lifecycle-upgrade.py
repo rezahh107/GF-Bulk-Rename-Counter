@@ -1,4 +1,4 @@
-"""Real published v2.3.2 -> candidate update, only in the pinned synthetic WP lab."""
+"""Published 2.3.2 and latest public 2.4.0 -> exact candidate, disposable WP lab."""
 import hashlib
 import http.client
 import io
@@ -10,7 +10,7 @@ import sys
 import urllib.parse
 import zipfile
 
-from new_lifecycle_oracle import assert_expected, assert_preserved, need
+from new_lifecycle_oracle import assert_expected, assert_preserved, assert_preserved_forms, coverage, pending, need
 
 lab = Path(os.environ['BRC_LAB_DIR'])
 wp_path = Path(os.environ['BRC_WP_PATH'])
@@ -28,19 +28,60 @@ def cli(*args, env=None):
     return result.stdout
 
 
-def mutate(action):
-    out = cli('eval-file', str(fixture), env={**os.environ,'BRC_NEW_LIFECYCLE':'1','BRC_NEW_ACTION':action})
+def mutate(action, lifecycle=True):
+    out = cli('eval-file', str(fixture), env={**os.environ,'BRC_NEW_LIFECYCLE':'1' if lifecycle else '0','BRC_NEW_ACTION':action})
     marker = 'GFBRC_NEW_MUTATION '
     rows = [line[len(marker):] for line in out.splitlines() if line.startswith(marker)]
     need(len(rows)==1, 'lifecycle fixture witness missing: '+action)
     return json.loads(rows[0])
 
 
-def state():
-    pending = mutate('read_pending')
-    coverage = mutate('read_coverage')
-    return {'coverage':coverage['state'],'pending':pending['state'],
-            'base_matches_coverage':pending.get('base_matches_coverage')}
+def state(lifecycle=True):
+    return mutate('read_lifecycle_snapshot', lifecycle)['snapshot']
+
+
+def states():
+    return {'browser':state(False), 'upgrade':state()}
+
+
+def browser_expected(snapshot):
+    expected=json.loads((lab/'new-browser-lifecycle-expected.json').read_text())
+    binding=assert_expected(snapshot, **{k:expected[k] for k in ('rev','known','covered','status','ids','all_ids','receipt')})
+    need(snapshot['form']==expected['form'] and snapshot['entry_ids']==expected['entry_ids'] and
+         binding[1]==expected['id_hash'] and binding[2]==expected['user'] and binding[3]==expected['form'] and
+         binding[7:10]==(1,0,False),'browser lifecycle independent identity/owner/occurrence mismatch')
+    return snapshot
+
+
+def preserved_browser(before):
+    after=browser_expected(state(False))
+    need(before['form']==after['form'] and before['entry_sha256']==after['entry_sha256'], 'browser Entry identity changed')
+    assert_preserved(before,after)
+    return after
+
+
+def publish_summary(label, snapshots):
+    # Public-safe counts and digests of synthetic identity sets only. Never
+    # export operation tokens, receipt hashes, raw state or upload paths.
+    rows=[]
+    for role, snapshot in snapshots.items():
+        rev, known, covered=coverage(snapshot['coverage'])
+        p=pending(snapshot['pending'])
+        rows.append({'fixture':role,'form':snapshot['form'],'revision':rev,
+            'known_count':len(known),'covered_count':len(covered),'status':p[0],
+            'selected_count':len(p[5]),'all_count':len(p[6]),'files':p[7],
+            'known_identity_sha256':hashlib.sha256(json.dumps(sorted(known)).encode()).hexdigest(),
+            'covered_identity_sha256':hashlib.sha256(json.dumps(sorted(covered)).encode()).hexdigest(),
+            'base_matches_coverage':snapshot['base_matches_coverage']})
+    with (lab/'lifecycle-semantic-safe.jsonl').open('a') as out:
+        out.write(json.dumps({'case':label,'fixtures':rows},sort_keys=True)+'\n')
+
+
+def verify_sources():
+    sources=json.loads((lab/'manifest.json').read_text())['scenarios']
+    for item in [sources['single']['uploads'][0],sources['shared']['uploads'][0]]:
+        data=Path(item['path']).read_bytes()
+        need(len(data)==item['size'] and hashlib.sha256(data).hexdigest()==item['sha256'],'original lifecycle upload changed')
 
 
 need(cli('option','get','blogname').strip()=='Synthetic BRC Lab' and
@@ -48,14 +89,21 @@ need(cli('option','get','blogname').strip()=='Synthetic BRC Lab' and
 
 if sys.argv[1:] == ['--preserve']:
     expected = json.loads(snapshot_path.read_text())
-    assert_preserved(expected, state())
-    print('PASS_LIFECYCLE_SEMANTIC_STATE_PRESERVATION')
+    current=states()
+    browser_expected(current['browser'])
+    assert_preserved_forms(expected,current)
+    verify_sources()
+    publish_summary(os.environ.get('GFBRC_LIFECYCLE_PHASE','preserve'),current)
+    print('PASS_LIFECYCLE_TWO_FORM_SEMANTIC_STATE_PRESERVATION')
     sys.exit(0)
 
-need(len(sys.argv)==2, 'expected old public ZIP')
-old_zip = Path(sys.argv[1])
+need(len(sys.argv)==3, 'expected both pinned public ZIPs')
+old_zip, latest_zip = map(Path,sys.argv[1:])
 target_zip = Path(os.environ['BRC_TARGET_ZIP'])
-need(old_zip == lab/'published-2.3.2.zip' and target_zip.parent == lab/'target-package', 'wrong lifecycle package paths')
+need(old_zip == lab/'published-2.3.2.zip' and latest_zip == lab/'published-2.4.0.zip' and target_zip.parent == lab/'target-package', 'wrong lifecycle package paths')
+need(hashlib.sha256(old_zip.read_bytes()).hexdigest()=='3908e30c9e137bc502f3c22e12865ecdb48edd05fdbd46f1f584771e0e61406a' and
+     hashlib.sha256(latest_zip.read_bytes()).hexdigest()=='9a7017689562ae17e2934494e3bc581ad2a3c50811447b4d2d264e5846735648' and
+     hashlib.sha256(target_zip.read_bytes()).hexdigest()!=hashlib.sha256(latest_zip.read_bytes()).hexdigest(), 'published/candidate package identity')
 target_version = os.environ['BRC_TARGET_VERSION']
 subject = 'gf-bulk-rename-counter/includes/class-new_download.php'
 
@@ -66,6 +114,13 @@ def install(archive, version):
     cli('plugin','install',str(archive),'--force','--activate')
     need(cli('plugin','get','gf-bulk-rename-counter','--field=version').strip()==version,
          'wrong installed lifecycle version')
+    with zipfile.ZipFile(archive) as package:
+        for item in package.infolist():
+            if item.is_dir():
+                continue
+            p=wp_path/'wp-content/plugins'/item.filename
+            need(p.resolve().is_relative_to(wp_path/'wp-content/plugins/gf-bulk-rename-counter') and
+                 p.is_file() and p.read_bytes()==package.read(item),'installed lifecycle package differs')
     need(hashlib.sha256((wp_path/'wp-content/plugins'/subject).read_bytes()).hexdigest()==expected,
          'installed lifecycle source differs from exact package')
     return version, expected
@@ -139,7 +194,10 @@ need(bytes_a!=bytes_c,'distinct lifecycle source fixtures required')
 candidate_installed=False
 auth_created=False
 try:
+    browser_baseline=browser_expected(state(False))
+    verify_sources()
     old_runtime=install(old_zip,'2.3.2')
+    preserved_browser(browser_baseline)
     s=mutate('setup_lifecycle')
     need(s.get('entries')==1 and s.get('files')==1 and len(s['entry_ids'])==1,'wrong old lifecycle fixture')
     a=s['entry_ids'][0]
@@ -170,11 +228,15 @@ try:
     need(before['pending']['files']==1 and before['pending']['zero_entries']==1,'old pending counts')
     print('PASS_PUBLISHED_2_3_2_GENUINE_PENDING_WITH_RECEIPT')
 
+    prior={'browser':preserved_browser(browser_baseline),'upgrade':before}
+    publish_summary('published_2_3_2_before',prior)
     runtime=install(target_zip,target_version)
     candidate_installed=True
     after=checked_state(pending_op,rev=1,known=[a,b],covered=[a],status='ready',
                         ids=[c,d],all_ids=[a,b,c,d],receipt=old_receipt)
-    assert_preserved(before,after)
+    upgraded={'browser':preserved_browser(browser_baseline),'upgrade':after}
+    assert_preserved_forms(prior,upgraded)
+    publish_summary('published_2_3_2_to_candidate',upgraded)
     print('PASS_ACTUAL_UPGRADE_NORMALIZED_HISTORY_AND_PENDING_RECEIPT')
     # No new prepare/download may overwrite the old ready generation before this ACK.
     ack(runtime,pending_op,old_receipt,2)
@@ -189,7 +251,37 @@ try:
     final=checked_state(fresh,rev=2,known=[a,b,c,d],covered=[a,c,d],status='ready',
                         ids=[e],all_ids=[a,b,c,d,e],receipt=fresh_sha)
     need(original(source_a)==bytes_a and original(source_c)==bytes_c,'lifecycle changed original uploads')
-    snapshot_path.write_text(json.dumps(final,sort_keys=True))
+    # Exercise the actual latest published package, not a renamed candidate.
+    # Replacing an equal version is a forced package installation in this lab.
+    prior={'browser':preserved_browser(browser_baseline),'upgrade':final}
+    candidate_installed=False
+    latest_runtime=install(latest_zip,'2.4.0')
+    assert_preserved_forms(prior,states())
+    latest_op=prepare(latest_runtime,1,1,0)
+    latest_receipt=download(latest_runtime,latest_op,'d333.jpg',bytes_a)
+    latest_before=checked_state(latest_op,rev=2,known=[a,b,c,d],covered=[a,c,d],status='ready',
+                               ids=[e],all_ids=[a,b,c,d,e],receipt=latest_receipt)
+    prior={'browser':preserved_browser(browser_baseline),'upgrade':latest_before}
+    publish_summary('published_2_4_0_before',prior)
+    runtime=install(target_zip,target_version)
+    candidate_installed=True
+    latest_after=checked_state(latest_op,rev=2,known=[a,b,c,d],covered=[a,c,d],status='ready',
+                              ids=[e],all_ids=[a,b,c,d,e],receipt=latest_receipt)
+    assert_preserved_forms(prior,{'browser':preserved_browser(browser_baseline),'upgrade':latest_after})
+    publish_summary('published_2_4_0_to_candidate',states())
+    ack(runtime,latest_op,latest_receipt,1)
+    checked_state(latest_op,rev=3,known=[a,b,c,d,e],covered=[a,c,d,e],status='acknowledged',
+                  ids=[e],all_ids=[a,b,c,d,e],receipt=latest_receipt)
+    next_id=mutate('add_fresh')['id']
+    need(next_id not in {a,b,c,d,e},'latest transition fresh Entry identity')
+    next_op=prepare(runtime,1,1,0)
+    next_receipt=download(runtime,next_op,'d333.jpg',bytes_a)
+    final=checked_state(next_op,rev=3,known=[a,b,c,d,e],covered=[a,c,d,e],status='ready',
+                        ids=[next_id],all_ids=[a,b,c,d,e,next_id],receipt=next_receipt)
+    final_forms={'browser':preserved_browser(browser_baseline),'upgrade':final}
+    verify_sources()
+    publish_summary('latest_receipt_ack_and_next_creation',final_forms)
+    snapshot_path.write_text(json.dumps(final_forms,sort_keys=True))
     snapshot_path.chmod(0o600)
     print('PASS_CANDIDATE_ONLY_NEW_ELIGIBLE_ENTRY_AND_ORIGINAL_UPLOADS_PRESERVED')
 finally:

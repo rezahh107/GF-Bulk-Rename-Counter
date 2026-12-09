@@ -53,7 +53,8 @@ if ($setup) {
     $report['form'] = $form;
     $report['entries'] = $lifecycle ? 1 : 154;
     $report['files'] = $lifecycle ? 1 : 155;
-    if ($lifecycle) { $report['entry_ids'] = $entry_ids; }
+    $report['entry_ids'] = $entry_ids;
+    $report['fixture_user'] = get_current_user_id();
 } elseif ($action === 'mark_old_inactive') {
     $id = GFAPI::add_entry(['form_id' => $form, '5' => 'historical-inactive']);
     if (is_wp_error($id)) { throw new RuntimeException('Could not create inactive historical Entry'); }
@@ -96,6 +97,50 @@ if ($setup) {
         throw new RuntimeException('Could not mutate file-free Entry before confirmation');
     }
     $report['id'] = $id;
+} elseif ($action === 'read_lifecycle_snapshot') {
+    // Strictly read both synthetic forms' DB state, independently of the
+    // installed product's state decoder, including JSON object/list types.
+    if (!defined('WP_CLI') || !WP_CLI || getenv('GITHUB_WORKFLOW') !== 'Native WordPress ZIP qualification' ||
+        $lab !== '/tmp/brc-lab' || get_bloginfo('name') !== 'Synthetic BRC Lab' ||
+        home_url() !== 'http://127.0.0.1:8080') {
+        throw new RuntimeException('Disposable lifecycle witness required');
+    }
+    $fixture_form = GFAPI::get_form($form);
+    $title = $lifecycle ? 'GFBRC lifecycle upgrade' : 'GFBRC NEW isolated browser 154';
+    if (!is_array($fixture_form) || ($fixture_form['title'] ?? null) !== $title) {
+        throw new RuntimeException('Wrong lifecycle witness form');
+    }
+    global $wpdb;
+    $coverage = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_coverage_' . $form));
+    $pending = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_pending_' . $form));
+    if (!is_string($coverage) || !is_string($pending)) { throw new RuntimeException('Missing lifecycle history'); }
+    $c = json_decode($coverage, false, 512, JSON_THROW_ON_ERROR);
+    $p = json_decode($pending, false, 512, JSON_THROW_ON_ERROR);
+    if (!is_object($c) || !is_object($p) || !is_string($p->id ?? null) ||
+        !preg_match('/^[0-9a-f]{32}$/D', $p->id) || isset($p->id_hash)) {
+        throw new RuntimeException('Invalid lifecycle state or operation identity');
+    }
+    $p->id_hash = hash('sha256', $p->id);
+    unset($p->id);
+    $table = GFFormsModel::get_entry_table_name();
+    if (!preg_match('/^[A-Za-z0-9_]+$/D', $table)) { throw new RuntimeException('Invalid fixture table'); }
+    $ids = $wpdb->get_col($wpdb->prepare("SELECT id FROM {$table} WHERE form_id = %d ORDER BY id ASC LIMIT 501", $form));
+    if (!is_array($ids) || !$ids || count($ids) > 500 || $wpdb->last_error !== '') {
+        throw new RuntimeException('Incomplete lifecycle Entry inventory');
+    }
+    $entries = [];
+    $ids = array_map('intval', $ids);
+    foreach ($ids as $id) {
+        $entry = GFAPI::get_entry($id);
+        if (!is_array($entry) || (int)$entry['form_id'] !== $form || (int)$entry['id'] !== $id) {
+            throw new RuntimeException('Wrong lifecycle Entry identity');
+        }
+        ksort($entry, SORT_STRING);
+        $entries[] = $entry;
+    }
+    $report['snapshot'] = ['form'=>$form, 'coverage'=>$c, 'pending'=>$p,
+        'base_matches_coverage'=>($p->base ?? null) === hash('sha256', $coverage),
+        'entry_ids'=>$ids, 'entry_sha256'=>hash('sha256', wp_json_encode($entries))];
 } elseif ($action === 'read_pending') {
     global $wpdb;
     $raw = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'gfbrc_new_pending_' . $form));
