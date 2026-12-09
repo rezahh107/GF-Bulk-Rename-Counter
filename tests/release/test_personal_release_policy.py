@@ -46,7 +46,7 @@ class PersonalReleasePolicyTest(unittest.TestCase):
             'cmp "$RUNNER_TEMP/release/$zname.manifest.json" "$dest/$zname.manifest.json"',
             'test "$(gh release view "$BRC_TAG" --json tagName --jq',
             'test "$(gh release view "$BRC_TAG" --json isDraft --jq',
-            'bash scripts/release/consumer-smoke.sh',
+            'bash scripts/release/consumer-staged.sh activate',
             'PUBLISHED_AND_CONSUMER_VERIFIED',
         ):
             with self.subTest(required=required):

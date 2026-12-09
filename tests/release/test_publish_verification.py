@@ -172,7 +172,7 @@ print((directory / (kind + ".json")).read_text())
         consumer = before.split(
             "      - name: Verify downloaded consumer artifact and activate in fresh real WordPress", 1)[1]
         self.assertIn("set -euo pipefail", consumer)
-        self.assertIn("bash scripts/release/consumer-smoke.sh", consumer)
+        self.assertIn("bash scripts/release/consumer-staged.sh activate", consumer)
         self.assertNotIn("git rm release/candidate.json", consumer)
         self.assertIn("verify-published-publication.py verify", retirement)
         self.assertLess(retirement.index("verify-published-publication.py verify"),
@@ -198,7 +198,7 @@ print((directory / (kind + ".json")).read_text())
         shutil.copyfile(SCRIPT, scripts / SCRIPT.name)
         (scripts / "release.py").write_text(
             "import sys\nassert sys.argv[1] == 'validate'\n")
-        (scripts / "consumer-smoke.sh").write_text(
+        (scripts / "consumer-staged.sh").write_text(
             "#!/bin/bash\necho SMOKE_CALLED > \"$RUNNER_TEMP/smoke-called\"\nexit 75\n")
 
         gh = self.root / "bin/gh"
@@ -290,7 +290,7 @@ fi
             "candidate-ci --runs-file", "release.py history",
             "git ls-remote --tags origin", "gh release create",
             "gh release download", 'cmp "$RUNNER_TEMP/release/$zname" "$dest/$zname"',
-            "scripts/release/consumer-smoke.sh", "git rm release/candidate.json",
+            "scripts/release/consumer-staged.sh", "git rm release/candidate.json",
             'tag_object="$(git rev-parse "refs/tags/$BRC_TAG")"',
             "verify-published-publication.py capture", "PUBLISH_OUTCOME_UNKNOWN_OR_PARTIAL"
         ):
