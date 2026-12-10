@@ -345,7 +345,12 @@ class EvidenceBoundaryControls(unittest.TestCase):
         self.json(r/'qf-meta-lock-results.json',{'head':h,'schema':{'engine':'InnoDB'},'cases':{k:{'blocked_before_release':True,'before':{'value':'before'},'during':{'value':'before'},'after':{'value':'after'},'writer':{'after':'after','queries':[op]}} for k,op in [('existing','UPDATE'),('absent','INSERT')]}})
         outcomes={'pre':'PRE_ACK_MUTATION_REJECTED','during':'REPAIRED_DURING_ACK_MUTATION_REJECTED_NO_COVERAGE','post':'POST_COMMIT_MUTATION_DOES_NOT_REQUEUE_CREATION_ONLY_ENTRY'}
         self.json(r/'qf-runtime-results.json',{'head':h,'installed_source_restored':True,'archive_source_unmodified':True,'errors':[],'qf02':{a+'_'+k:{'outcome':v,'final':{'ack':{'success':k=='post'},'rev':int(k=='post'),'entry':3,'covered':[[3,3]] if k=='post' else [],'next_new':[] if k=='post' else [3]}} for a in ['file','zero'] for k,v in outcomes.items()},'qf01':{'restored_engines':True,'innodb':{'observation':'INNODB_SNAPSHOT_RETAINS_PRE_MUTATION_ACTIVE_ID'},'myisam':{'entry_engine':'MyISAM','options_engine':'InnoDB',**{k:{'rejection':'transactional Gravity Forms'} for k in ['guard','idle','concurrent']}}}})
-        (r/'package-identities.txt').write_text(f"Source: {self.identity['head']}\nGF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b\nBulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip\nBulk Download ZIP sha256: f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4\nBulk Download ZIP bytes: 56915\nInstalled BulkDownload.php upstream Git blob: 77df109a1ad6d74c019f37bd419d178cae64d9e5\nInstalled BulkDownload.php sha256: {'6'*64}\n")
+        # Synthetic staging witness only; no claim of acquiring or installing a dependency.
+        contract_raw=(Path(__file__).resolve().parents[2]/'scripts/release/bdfgf-4.2.0.json').read_bytes()
+        files={'bulk-download-for-gravity-forms/'+name:hashes[0] for name,hashes in json.loads(contract_raw)['files'].items()}
+        admission={'status':'BDFGF_CONTENT_ADMITTED','archive_sha256':'f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4',
+                   'archive_bytes':56915,'contract_sha256':m.sha(contract_raw),'repack_sha256':'9'*64,'files':files}
+        (r/'package-identities.txt').write_text(f"Source: {self.identity['head']}\nGF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b\nBulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip\nBulk Download ZIP sha256: {admission['archive_sha256']}\nBulk Download ZIP bytes: 56915\nBulk Download content admission: {json.dumps(admission)}\nInstalled BulkDownload.php upstream Git blob: 77df109a1ad6d74c019f37bd419d178cae64d9e5\nInstalled BulkDownload.php sha256: {files['bulk-download-for-gravity-forms/lib/Actions/BulkDownload.php']}\n")
         (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\n')
         (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\n')
         (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
@@ -376,6 +381,21 @@ class EvidenceBoundaryControls(unittest.TestCase):
     def test_EB_P01_complete_with_optional_withheld(self):
         r=self.run_stage();self.assertTrue(any(x.get('classification')=='OPTIONAL_DIAGNOSTIC' and x.get('state')=='WITHHELD_SAFE' for x in r['not_published']));self.assertEqual(r['mandatory_blockers'],[])
         self.assertTrue(all(stage.digest(self.out/x['file'])==x['projected'] for x in r['files']))
+    def test_dependency_admission_receipt_rejects_missing_or_wrong_member(self):
+        p=self.mainlab/'reports/package-identities.txt';original=p.read_text()
+        prefix='Bulk Download content admission: '
+        for case in ('missing','wrong','contract','repack'):
+            with self.subTest(case=case):
+                lines=original.splitlines()
+                i=next(i for i,line in enumerate(lines) if line.startswith(prefix))
+                receipt=json.loads(lines[i][len(prefix):])
+                if case=='missing':receipt['files'].pop('bulk-download-for-gravity-forms/vendor/autoload.php')
+                elif case=='wrong':receipt['files']['bulk-download-for-gravity-forms/readme.txt']='0'*64
+                elif case=='contract':receipt['contract_sha256']='0'*64
+                else:receipt['repack_sha256']=receipt['archive_sha256']
+                lines[i]=prefix+json.dumps(receipt);p.write_text('\n'.join(lines)+'\n')
+                reg=self.run_stage(False);self.assertIn('preservation/reports__package-identities.txt.json',reg['mandatory_blockers'])
+                p.write_text(original);__import__('shutil').rmtree(self.out)
     def test_EB_N01_missing_mandatory(self):
         (self.mainlab/'reports/qf-runtime-results.json').unlink();r=self.run_stage(False);self.assertIn('preservation/reports__qf-runtime-results.json.json',r['mandatory_blockers'])
     def test_EB_N02_unsafe_mandatory(self):

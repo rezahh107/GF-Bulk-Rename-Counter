@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "plugin": "bulk-download-for-gravity-forms",
+  "version": "4.2.0",
+  "reference": "https://downloads.wordpress.org/plugin-checksums/bulk-download-for-gravity-forms/4.2.0.json",
+  "reference_sha256": "aad2e0599117fc07a0857e8091da2ea004c14c083e8b5fe7a5440f60b042c60f",
+  "files": {
+    ".env.dist.testing": [
+      "1f6057756b4e95efaaddced03e3a2f44aad940e394d0c1aa5d1af8181ba45df4"
+    ],
+    ".eslintrc": [
+      "24bd64c6b41bc183a3baa40be3cdcb8dea9cf84faf6344c52b736b37f752f0ff"
+    ],
+    ".wp-env.json": [
+      "218e18bf8b6d586df13b5b58c9d4a8fe5747d38fd13afa22fbac7885ce9a471d"
+    ],
+    "build/bdfgf-admin.asset.php": [
+      "c6b6f1659cc5f5028dfc7cc94b86e24647066197ceb787f65e848daf4b898b02"
+    ],
+    "build/bdfgf-admin.js": [
+      "4c6e37d9f29ae1bd4f0f82946a2beccaa38bca586458fbed0e8e72103877fbf4"
+    ],
+    "build/bdfgf-admin.js.map": [
+      "9389af66d28dcf09b545294beb31aefc915cb26b7663f8b2e3ec9c6e12b5f2a8"
+    ],
+    "bulk-download-for-gravity-forms.php": [
+      "4303808a744cc4092e02e699a978d493727c0b3d662ed85f50b4f0e25eded4a8"
+    ],
+    "codeception.dist.yml": [
+      "693e0dc54af5fed836c71c2b832861dc9fca82dfe3da37b359360be8c2a72670"
+    ],
+    "lib/Actions/BulkDelete.php": [
+      "8e2fd9608048b13a6d59703ea2bfe1ff290b6975981d2da2e1f5c8791448e4b4"
+    ],
+    "lib/Actions/BulkDownload.php": [
+      "5fd74e4e842eac2a40ee2395d07f55d85b8aa5499db47e10b0582d09dfa423f3"
+    ],
+    "lib/Helpers/AdminSettings.php": [
+      "707041088efce5a1cd59a53f517928b7d009e3edaa80c4325f6391cf7df062d8"
+    ],
+    "lib/Helpers/AssetsLoader.php": [
+      "2f02b70977827444302213ddbf968ca9163cc2d02bb2cf30696467711db5b5bd"
+    ],
+    "lib/Helpers/BulkActionValidator.php": [
+      "f3d7d455aa1529c8bb8c75e0ddc802af9c4ffcf22adc9e72880b53beb0410fcd"
+    ],
+    "lib/Helpers/BulkDownloadFormSettings.php": [
+      "d6b3bcecd393bdf1a39eac4eb51bcf0397fed65916e79021cb8444ec31d59e1a"
+    ],
+    "lib/Helpers/BulkDownloadFormSettingsPage.php": [
+      "ff5ee9342a043b88964345e90abf91fe3fff3c6e40c64c4995fe2d176cb48bdc"
+    ],
+    "lib/Helpers/DownloadMergeTag.php": [
+      "b3608b929c5582f691fa35e2ad483dd8a89202d81a9c234fbc61f34b2abeded4"
+    ],
+    "lib/Helpers/FilterBulkAction.php": [
+      "9e6d28fe36aa66f5c8749aaf913de563b33d779ab7dc22d5fa5d56ed9ddd451a"
+    ],
+    "lib/Helpers/FormFields.php": [
+      "de32e36bf86621d4871a58f96cf2bb8e9d741a5235178996f30bf98867b92c47"
+    ],
+    "lib/Helpers/RowActions.php": [
+      "07ec5217091be9956e1a03d5418c202b507118c8a0374389d5841e8c79c50fe5"
+    ],
+    "lib/MetaBoxes/BulkDownload.php": [
+      "ab18b7347fc425fa45cfd455bd8f989c40bfe95c5482cacbda0e3f53561c9060"
+    ],
+    "lib/load.php": [
+      "a9f620f16361aee5fcb8104828a2901bae42daa3cf4498ed563ebe571845ea20"
+    ],
+    "package.json": [
+      "995413ea23ef02297552728638199196033fc4b35ed496936ff20696db3b5e0f"
+    ],
+    "readme.txt": [
+      "2146a624d4feabebfd7693469a317a5dc54dd97e11957588bed880d1978f556e",
+      "d8f522d1ffb151033269ed65bc08185ea44916061e9ecd6d6a78ab6e3a6bf8c0"
+    ],
+    "src/index.js": [
+      "9acdbcda914f79083a1d0866e58af4365149d36eb544e200bc1c345131677419"
+    ],
+    "src/js/index.js": [
+      "ee616d5a35d9e8d66c85cc7dbb722f95c1397ead7f4c232783fdd1c93cfd2fd3"
+    ],
+    "vendor/autoload.php": [
+      "90a1d3c2daa87c1956dd79db232baf5119c5cc92f93562dfd4a4cca4e6f2adf0"
+    ],
+    "vendor/composer/ClassLoader.php": [
+      "c944c4b1228ef6bef01b0029205c562c96536f8e550052d753b57723d520e69a"
+    ],
+    "vendor/composer/InstalledVersions.php": [
+      "088972c331f038f11d51d487a5c9aae424cdc882d7298dd201ae32f54b296252"
+    ],
+    "vendor/composer/LICENSE": [
+      "c8cce4b6b9729f264ffdf9296d505d63432497feeed1f586d1902b942197e024"
+    ],
+    "vendor/composer/autoload_classmap.php": [
+      "d58442d21fe2482d89e115118b50898df2feecd508613cb0d62f6d5bc1d3170f"
+    ],
+    "vendor/composer/autoload_namespaces.php": [
+      "6d1b582b311799934568f00d45e01de7a04f8a1865a8a72c7841904ad4dac3a7"
+    ],
+    "vendor/composer/autoload_psr4.php": [
+      "eb1416d225aa776c44787333a7ebb9898d3ec9b49c6b8ebeba3caad488ed29db"
+    ],
+    "vendor/composer/autoload_real.php": [
+      "dbceb8aad13159de98d19712d832d9be11a5a08a2f56736a707d96a4d3db181a"
+    ],
+    "vendor/composer/autoload_static.php": [
+      "b438c99461b03b680375ff5baa4a3ce0c805bee0f84747f7f2cef01bf1fc42ca"
+    ],
+    "vendor/composer/installed.json": [
+      "ce409de85451ae1b66aca736f5cafa2e76ad3dbc7f0aed6d79cdb84e76be46bb"
+    ],
+    "vendor/composer/installed.php": [
+      "47f66990f96e7124bd21394834c0d991fab4c6b544a53573391e7db6dabb3cb3"
+    ],
+    "webpack.config.js": [
+      "c282f345880d0eb99aecac5048ce6143faf170d2a7aa51c6b69ec31444231f0f"
+    ]
+  }
+}

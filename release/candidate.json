@@ -1,0 +1,10 @@
+{
+  "base": {
+    "commit": "d3f9ef714e3cfcd369f34246962e21171694ee22",
+    "tree": "c01912d8a9a7f0d6bb486baf4ae8c8ac9852dddc"
+  },
+  "branch": "release-candidate/v2.4.1-from-d3f9ef714e3cfcd369f34246962e21171694ee22",
+  "intent": "patch",
+  "schema": 1,
+  "version": "2.4.1"
+}

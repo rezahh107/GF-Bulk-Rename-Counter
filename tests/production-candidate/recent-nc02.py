@@ -21,7 +21,6 @@ SOURCE = 'includes/class-recent_download.php'
 SOURCE_BLOB = '87f3713a255dfb4b5ddd00319e89aab284375728'
 SEAM = b'        return [$ids, $plan];'
 GF_HASH = '542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b'
-BULK_HASH = 'f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4'
 
 class ControlError(RuntimeError):
     pass
@@ -288,8 +287,13 @@ def main(trace):
     require(mainlab.resolve()==mainlab and (mainlab/'reports').is_dir(), 'UNSAFE_LAB_PATH')
     trace.start(mainlab/'reports/nc02-execution.json',head,tree,env)
     require(call(['php','-r','echo PHP_VERSION;']).stdout == '8.2.35', 'PHP_PIN_MISMATCH')
-    for path, digest in [('/tmp/brc-gravityforms.zip',GF_HASH),('/tmp/brc-bulk-download.zip',BULK_HASH)]:
-        require(sha(Path(path).read_bytes()) == digest, 'DEPENDENCY_PACKAGE_DIGEST_MISMATCH')
+    require(sha(Path('/tmp/brc-gravityforms.zip').read_bytes()) == GF_HASH, 'DEPENDENCY_PACKAGE_DIGEST_MISMATCH')
+    # Re-admit the same distribution using the independently pinned file contract.
+    acquisition = json.loads((Path(env['BRC_LAB_DIR'])/'bdfgf-admission.json').read_text())
+    actual = json.loads(call([sys.executable, ROOT.parents[1]/'scripts/release/bdfgf_identity.py',
+                              '/tmp/brc-bulk-download.zip']).stdout)
+    require(actual == {k:v for k,v in acquisition.items() if k != 'repack_sha256'},
+            'DEPENDENCY_PACKAGE_DIGEST_MISMATCH')
     wp_root = Path(env['BRC_WP_PATH']); mainlab = Path(env['BRC_LAB_DIR'])
     lab = mainlab / 'nc02'; lab.mkdir(mode=0o700); (lab/'reports').mkdir()
     shutil.copyfile(mainlab/'auth.cookies',lab/'auth.cookies'); (lab/'auth.cookies').chmod(0o600)

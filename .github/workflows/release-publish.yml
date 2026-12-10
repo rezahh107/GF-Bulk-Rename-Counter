@@ -95,6 +95,11 @@ jobs:
           php tests/verify.php
           python3 -m unittest discover -s tests/release -p 'test_*.py' -v
           python3 scripts/release/release.py build --output-dir "$RUNNER_TEMP/release" --expected-head "$GITHUB_SHA"
+      - name: Stage and verify fresh consumer dependencies before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/release/consumer-staged.sh prepare
       - name: Publish reviewed draft with already tested artifact
         shell: bash
         run: |
@@ -140,7 +145,7 @@ jobs:
             --tag-object "$BRC_TAG_OBJECT_SHA" --commit "$GITHUB_SHA" \
             --artifacts "$RUNNER_TEMP/release" \
             --state "$RUNNER_TEMP/brc-published-identity.json"
-          bash scripts/release/consumer-smoke.sh "$dest/$zname" "$BRC_VERSION"
+          env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/release/consumer-staged.sh activate "$dest/$zname" "$BRC_VERSION"
       - name: Retire candidate marker only after successful last-mile check
         run: |
           set -euo pipefail
