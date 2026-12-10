@@ -179,7 +179,11 @@ const {chromium}=require('playwright-core');
     await page.locator('#gfbrc-new-result').filter({hasText:configInitial.text.ack_uncertain}).waitFor();
     await page.unroute('**/admin-ajax.php',unknown);
     if(mutate('read_coverage').state.rev!==badBefore||
-       !(await page.locator('#gfbrc-new-ack').isVisible())||
+       await page.locator('#gfbrc-new-ack').isVisible()||
+       await page.locator('#gfbrc-new-download').isVisible()||
+       await page.locator('#gfbrc-new-review-wrap').isVisible()||
+       !await page.locator('#gfbrc-new-prepare').isDisabled()||
+       !(await page.locator('#gfbrc-new-guide').isVisible())||
        (await rendered()).includes(expected(configInitial.text.ack_recorded,1)))
       throw Error('Unknown protocol result displayed false success or mutated coverage');
     console.log('PASS_REAL_'+locale+'_UNKNOWN_RESULT_FAILS_CLOSED_NO_SERVER_ACK');

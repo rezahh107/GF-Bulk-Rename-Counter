@@ -849,6 +849,7 @@ final class New_Download {
       reviewWrap = panel.querySelector('#gfbrc-new-review-wrap'),
       review = panel.querySelector('#gfbrc-new-review');
   var operation = null, checksum = '', zero = false, downloaded = false, busy = false;
+  var reloadRequired = false;
   var zeroEntries = 0;
   function status(s) { message.textContent = s; }
   function renderDiagnostic(data) {
@@ -899,9 +900,12 @@ final class New_Download {
     error.gfbMessage = text;
     return error;
   }
-  function reset() {
+  function retireActions() {
     operation = null; checksum = ''; zero = false; zeroEntries = 0; downloaded = false;
     download.hidden = true; ack.hidden = true; reviewWrap.hidden = true; review.checked = false;
+  }
+  function reset() {
+    retireActions();
     diagnostic.textContent = '';
   }
   async function api(action, extra, binary) {
@@ -920,6 +924,11 @@ final class New_Download {
       throw action === 'ack' ? Error(cfg.text.invalid) : applicationError(cfg.text.invalid);
     }
     if (!response.ok || payload.success === false) {
+      // An arbitrary HTTP error or malformed failure is not a confirmed ACK rejection.
+      if (action === 'ack' && !(response.status === 422 && payload.success === false &&
+          payload.data && typeof payload.data.message === 'string' && payload.data.message)) {
+        throw Error(cfg.text.invalid);
+      }
       var reason = payload.data && typeof payload.data.message === 'string'
         ? payload.data.message : cfg.text.rejected;
       throw applicationError(reason);
@@ -930,13 +939,22 @@ final class New_Download {
     return payload.data;
   }
   async function guarded(fn, ackRequest) {
-    if (busy) return;
+    if (busy || reloadRequired) return;
     busy = true; prepare.disabled = true; download.disabled = true; ack.disabled = true;
     try { await fn(); } catch (e) {
-      status(e && typeof e.gfbMessage === 'string' ? tr('failure', e.gfbMessage) :
+      var rejected = e && typeof e.gfbMessage === 'string';
+      if (ackRequest) {
+        // Never offer a second confirmation for the previous operation after an
+        // unsuccessful ACK. An unknown response may follow a durable commit.
+        // Preserve the diagnostic and warning until a fresh validated state.
+        retireActions();
+        reloadRequired = !rejected;
+      }
+      status(rejected ? tr('failure', e.gfbMessage) :
         (ackRequest ? cfg.text.ack_uncertain : cfg.text.unexpected));
+      if (ackRequest) { message.tabIndex = -1; message.focus(); }
     }
-    finally {busy = false; prepare.disabled = false; download.disabled = false; ack.disabled = false;}
+    finally {busy = false; prepare.disabled = reloadRequired; download.disabled = false; ack.disabled = false;}
   }
   prepare.addEventListener('click', function () {
     guarded(async function () {
