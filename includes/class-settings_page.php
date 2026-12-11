@@ -155,7 +155,7 @@ class Settings_Page {
     /** A second native Settings API form edits only the selected Gravity Form. */
     private static function render_per_form_rules(): void {
         echo '<section class="gfbrc-settings-card gfbrc-settings-per-form" aria-labelledby="gfbrc-per-form-heading"><h2 id="gfbrc-per-form-heading">' . esc_html__('Name files in independent ZIP downloads (one form at a time)', 'gf-bulk-rename-counter') . '</h2>';
-        echo '<p>' . esc_html__('Selected, All matching, NEW and ALL use a saved rule for their form; without one, they inherit the existing Legacy defaults.', 'gf-bulk-rename-counter') . '</p>';
+        echo '<p>' . esc_html__('Selected, All matching, Recent N, NEW and ALL use a saved rule for their form; without one, they inherit the existing Legacy defaults.', 'gf-bulk-rename-counter') . '</p>';
         $forms = class_exists('GFAPI') ? \GFAPI::get_forms() : [];
         if (!is_array($forms)) { $forms = []; }
         $selected = isset($_GET['gfbrc_form']) ? absint($_GET['gfbrc_form']) : 0;

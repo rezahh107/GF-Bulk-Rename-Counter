@@ -3,6 +3,7 @@
  * actual request to the server before withholding its response.
  */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const crypto=require('node:crypto');
 const {chromium}=require('playwright-core');
@@ -35,6 +36,7 @@ const {chromium}=require('playwright-core');
     async function open(){
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,
         {waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').waitFor();
       const lang=await page.evaluate(()=>document.documentElement.lang);
       if(!lang.toLowerCase().startsWith(locale==='fa_IR'?'fa':'en'))
@@ -135,7 +137,7 @@ const {chromium}=require('playwright-core');
     checkNoState(start,'NEW valid server error');
     await captureError('new');
     console.log('PASS_REAL_'+locale+'_NEW_VALID_SERVER_ERROR',JSON.stringify(await txt('new')));
-    const arun=async()=>{await page.locator('#gfbrc-all-prepare').click();};
+    const arun=async()=>{await chooseIntent(page,'all');await page.locator('#gfbrc-all-prepare').click();};
     await intercept('gfbrc_all_prepare','abort',async()=>{
       await arun();await equals('all',acfg.text.unexpected);
     });
@@ -157,6 +159,7 @@ const {chromium}=require('playwright-core');
     console.log('PASS_REAL_'+locale+'_ALL_NETWORK_MALFORMED_AND_VALID_SERVER_ERROR',
       JSON.stringify({network:acfg.text.unexpected,server:await txt('all')}));
     // Prepare authentic batch; bad network on download must NOT manufacture ZIP/ACK.
+    await chooseIntent(page,'new');
     const prepResponse=page.waitForResponse(r=>r.url().includes('admin-ajax.php')&&
       r.request().postData()?.includes('action=gfbrc_new_prepare'));
     await page.locator('#gfbrc-new-prepare').click();
@@ -195,6 +198,11 @@ const {chromium}=require('playwright-core');
       await equals('new',ncfg.text.ack_uncertain);
     });
     checkNoState(start,'ACK precommit lost');
+    await assertUncertainRetired();
+    await chooseIntent(page,'recent');
+    if(!(await page.locator('#gfbrc-other-results').innerText()).includes(ncfg.text.ack_uncertain))
+      throw Error('Uncertain receipt hidden when switching intent');
+    await chooseIntent(page,'new');
     await assertUncertainRetired();
     if(await page.locator('#gfbrc-new-diagnostic').innerText()!==diagnosticBeforeLoss)
       throw Error('Uncertain ACK discarded the diagnostic before recheck');

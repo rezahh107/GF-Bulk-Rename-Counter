@@ -1,5 +1,6 @@
 /* Native Chromium checks: wp-admin discovery, read-only guidance and roles. */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
 (async()=>{
@@ -49,34 +50,49 @@ const {chromium}=require('playwright-core');
          !await page.locator('#gfbrc-all-prepare').count()||
          !await page.locator('select[name="action"] option[value="gfbrc_independent_flat_zip"]').count())
         throw Error('Native Selected/NEW/ALL controls missing');
-      if(!await box.locator('details summary').count())throw Error('Choice guide missing');
-      await box.locator('summary').click();
-      for(const phrase of ['Selected:', 'All matching:', 'NEW:', 'ALL:']) {
-        if(!(await box.textContent()).includes(phrase))throw Error('Workflow explanation missing '+phrase);
-      }
+      const choices=box.locator('[data-gfbrc-intent]');
+      if(await choices.count()!==5)throw Error('Five intent choices missing');
+      const sent=[];
+      const captureRequest=req=>{if(/action=gfbrc_|action%3Dgfbrc_/.test(req.postData()||''))sent.push(req.url());};
+      page.on('request',captureRequest);
+      const nativeState=()=>page.evaluate(()=>({
+        rows:[...document.querySelectorAll('input[name="entry[]"]:checked')].map(x=>x.value),
+        selectors:[...document.querySelectorAll('select[name="action"],select[name="action2"]')].map(x=>x.value),
+        global:document.getElementById('all_entries')?.value,
+        fallback:document.getElementById('gfbrc-all-matching')?.checked,
+        url:location.href
+      }));
+      const nativeBefore=await nativeState();
+      if(await box.locator('[aria-pressed="true"]').count())throw Error('Unexpected default choice');
+      try{
+        for(const mode of ['selected','filtered','recent','new','all']){
+          const button=box.locator('[data-gfbrc-intent="'+mode+'"]');
+          if(await button.isDisabled())throw Error('Available real form intent disabled: '+mode);
+          await chooseIntent(page,mode);
+          const visible=await page.locator('#gfbrc-entries-workspace > section:not(#gfbrc-entries-guide)').evaluateAll(nodes=>nodes.filter(x=>!x.hidden).map(x=>x.id));
+          if(visible.join()!=='gfbrc-'+mode+'-panel')throw Error('Not one focused operation: '+visible);
+        }
+        if(JSON.stringify(await nativeState())!==JSON.stringify(nativeBefore)||sent.length)throw Error('Intent selection changed native scope or executed operation');
+      }finally{page.off('request',captureRequest);}
+      console.log('PASS_FIVE_INTENT_CHOOSER_NO_IMPLICIT_REQUEST_OR_ROW_CHANGE');
       const adminLink=box.locator('a[href*="gf-bulk-rename-settings"]');
       if(await adminLink.count()!==1)throw Error('Admin Entries correction link missing');
     }
     async function polishGeometry(url,width) {
       await page.setViewportSize({width,height:900});
       await open(url);
-      const state=await page.evaluate(()=>{
-        const ids=['gfbrc-entries-guide','gfbrc-new-panel','gfbrc-all-panel','gfbrc-recent-panel'];
-        return ids.map(id=>{
-          const el=document.getElementById(id);
-          if(!el)return {id,missing:true};
-          const r=el.getBoundingClientRect(),h=el.querySelector('.gfbrc-panel-header');
-          return {id,left:r.left,right:r.right,top:r.top,bottom:r.bottom,
-            width:r.width,heading:h?!!h.querySelector('h2'):true,
-            direction:getComputedStyle(el).direction};
-        });
-      });
-      if(state.some(x=>x.missing||x.left< -5||x.right>width+5||x.width<=0))
-        throw Error('GFBRC responsive geometry overflow '+width+' '+JSON.stringify(state));
-      if(state.slice(1).some(x=>!x.heading))
-        throw Error('Download panel heading semantics missing');
-      if(width>=1024&&Math.abs(state[1].top-state[2].top)>4)
-        throw Error('NEW/ALL top edges diverge: '+JSON.stringify(state));
+      const state=[];
+      for(const mode of ['new','all','recent']){
+        await chooseIntent(page,mode);
+        const measurement=await page.evaluate(mode=>{
+          const nodes=[document.getElementById('gfbrc-entries-guide'),document.getElementById('gfbrc-'+mode+'-panel')];
+          return nodes.map(el=>{const r=el.getBoundingClientRect();return {id:el.id,left:r.left,right:r.right,width:r.width,heading:!!el.querySelector('h2')};});
+        },mode);
+        if(measurement.some(x=>x.left< -5||x.right>width+5||x.width<=0||!x.heading))
+          throw Error('Focused GFBRC geometry overflow '+width+' '+JSON.stringify(measurement));
+        state.push(...measurement);
+      }
+      await chooseIntent(page,'new');
       return state;
     }
     function captureEnabled(){return !!process.env.BRC_LAB_DIR;}
@@ -213,9 +229,13 @@ const {chromium}=require('playwright-core');
       await summary.press('Enter');
       if(!await guide.locator('details').evaluate(el=>el.open))
         throw Error('fa_IR guide cannot open with Enter key');
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').focus();
       if(!await page.locator('#gfbrc-new-prepare').evaluate(el=>document.activeElement===el))
         throw Error('fa_IR NEW control not keyboard focusable');
+      const choice=guide.locator('[data-gfbrc-intent="recent"]');
+      await choice.focus();await choice.press('Enter');
+      if(await choice.getAttribute('aria-pressed')!=='true')throw Error('Keyboard intent selection failed');
       const recent=page.locator('#gfbrc-recent-panel');
       if(await recent.locator('h2').innerText()!=='ورودی‌های اخیر — دانلود فایل‌ها'||
          await recent.evaluate(el=>getComputedStyle(el).direction)!=='rtl')
@@ -229,18 +249,16 @@ const {chromium}=require('playwright-core');
         await polishGeometry(entries(data.a.form_id),width);
         if(width===375||width===1440)await capture('fa-entries-'+width);
       }
-      // The two independent cards do not stretch to match unequal warning copy.
-      const cardAlignment=await page.evaluate(()=>{
-        const one=document.getElementById('gfbrc-new-panel').getBoundingClientRect();
-        const two=document.getElementById('gfbrc-all-panel').getBoundingClientRect();
-        return {top:Math.abs(one.top-two.top),newHeight:one.height,allHeight:two.height};
-      });
-      if(cardAlignment.top>4||cardAlignment.newHeight<=0||cardAlignment.allHeight<=0)
-        throw Error('NEW / ALL card top alignment missing '+JSON.stringify(cardAlignment));
+      await chooseIntent(page,'new');
       if(!(await page.locator('#gfbrc-new-intro').innerText()).includes('نوبت نخست')||
-         !(await page.locator('#gfbrc-all-intro').innerText()).includes('ورودی‌های فعال')||
-         !(await page.locator('#gfbrc-new-guide').isVisible()))
-        throw Error('Introductory cards or always-visible NEW warning missing');
+         !(await page.locator('#gfbrc-new-guide').isVisible())||
+         await page.locator('#gfbrc-all-panel').isVisible())
+        throw Error('Focused NEW or always-visible receipt warning missing');
+      await chooseIntent(page,'all');
+      if(!(await page.locator('#gfbrc-all-intro').innerText()).includes('ورودی‌های فعال')||
+         await page.locator('#gfbrc-new-panel').isVisible())
+        throw Error('Focused ALL scope missing');
+      await chooseIntent(page,'new');
       const ordinary=await page.locator('#gfbrc-entries-guide .gfbrc-rule-status').evaluate(el=>({
         state:el.getAttribute('data-gfbrc-status'),warning:el.classList.contains('notice-warning'),
         ordinaryNotice:el.classList.contains('notice-info')
@@ -256,7 +274,7 @@ const {chromium}=require('playwright-core');
       await guide.locator('summary').click();
       const guideText=await guide.innerText();
       if(!guideText.includes('از کدام روش دانلود استفاده کنم؟')||
-         !guideText.includes('ورودی‌های فعال'))
+         !guideText.includes('تمام فایل‌های واجد شرایط فرم'))
         throw Error('Persian Entries guide and ALL scope missing');
       const newText=JSON.parse(await page.locator('#gfbrc-new-config').textContent()).text;
       const allText=JSON.parse(await page.locator('#gfbrc-all-config').textContent()).text;
@@ -281,8 +299,8 @@ const {chromium}=require('playwright-core');
         !!(el.compareDocumentPosition(document.getElementById('gfbrc-new-ack'))&
            Node.DOCUMENT_POSITION_FOLLOWING));
       if(!warningPrecedesAck) throw Error('NEW receipt warning is not before ACK control');
-      if(!guideText.includes('ZIP بدون پوشه‌بندی'))
-        throw Error('Owner-approved flat ZIP terminology missing from Entries guide');
+      if(!(await page.locator('#gfbrc-selected-panel').textContent()).includes('ZIP بدون پوشه‌بندی'))
+        throw Error('Owner-approved flat ZIP terminology missing from Selected guide');
       await open(settings(data.a.form_id));
       if(!(await page.locator('.wrap h1').innerText()).includes('تنظیمات Gravity Forms Bulk Rename')||
          !(await page.locator('.wrap').innerText()).includes('شناسهٔ فیلد شمارنده')||
@@ -371,6 +389,7 @@ const {chromium}=require('playwright-core');
         if(measure.left < -5 || measure.right > measure.width + 5)
           throw Error('Narrow '+direction+' guide clipped '+JSON.stringify(measure));
       }
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').focus();
       if(!await page.locator('#gfbrc-new-prepare').evaluate(el=>document.activeElement===el))
         throw Error('Keyboard focus cannot reach NEW control');

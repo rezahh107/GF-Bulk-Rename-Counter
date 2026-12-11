@@ -1,5 +1,6 @@
 /* Real authenticated HTTP + constrained tmpfs: old 422, corrected 200, shortage 422. */
 'use strict';
+const {chooseIntent}=require('../production-candidate/intent-choice.cjs');
 const fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process');
 const {chromium}=require('playwright-core');
 (async()=>{
@@ -39,6 +40,7 @@ const {chromium}=require('playwright-core');
     const page=await context.newPage();
     await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+benchmark.form,
       {waitUntil:'domcontentloaded',timeout:25000});
+    await chooseIntent(page,'all');
     await page.locator('#gfbrc-all-prepare').waitFor();
     const cfg=await page.locator('#gfbrc-all-config').evaluate(el=>JSON.parse(el.textContent));
     async function preview(expectedStatus){

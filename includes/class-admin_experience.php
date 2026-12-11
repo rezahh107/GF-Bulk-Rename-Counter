@@ -61,7 +61,7 @@ final class Admin_Experience {
                 return ['ready',
                     __('Independent ZIP: Single Field', 'gf-bulk-rename-counter'),
                     sprintf(__('Filenames use %1$s (field %2$d). An empty or unsafe Entry value stops ZIP preparation; it does not silently fall back to the original name.', 'gf-bulk-rename-counter'),
-                        $labels[$rule['field_id']], $rule['field_id'])];
+                        $labels[$rule['field_id']], $rule['field_id']), '1234.jpg'];
             }
             if ($rule && $rule['method'] === 'composite') {
                 $labels = Form_Naming_Rules::eligible_fields($form);
@@ -74,7 +74,8 @@ final class Admin_Experience {
                     __('Independent ZIP: Composite', 'gf-bulk-rename-counter'),
                     sprintf(__('Filenames combine these fields in order: %1$s. Separator: %2$s. Missing or unsafe values stop ZIP preparation.', 'gf-bulk-rename-counter'),
                         implode(' → ', $parts), $rule['separator'] === '' ?
-                            __('(none)', 'gf-bulk-rename-counter') : $rule['separator'])];
+                            __('(none)', 'gf-bulk-rename-counter') : $rule['separator']),
+                        implode($rule['separator'], array_map(static fn($i) => 'Value' . $i, range(1, count($rule['field_ids'])))) . '.jpg'];
             }
         }
         $global = get_option(Settings_Page::OPTION_NAME, []);
@@ -99,17 +100,22 @@ final class Admin_Experience {
         }
         return ['ready', $name,
             sprintf(__('Legacy uses %1$s (field %2$d) and generates d[COUNTER].extension. Entries with an empty or zero counter retain their original filename.', 'gf-bulk-rename-counter'),
-                (string)($field->label ?? __('Untitled field', 'gf-bulk-rename-counter')), $counter)];
+                (string)($field->label ?? __('Untitled field', 'gf-bulk-rename-counter')), $counter), 'd1234.jpg'];
     }
 
     public static function render_status(array $form): void {
-        [$state, $title, $detail] = self::status($form);
+        $status = self::status($form);
+        [$state, $title, $detail] = $status;
         // Ordinary configuration state is a summary, not a WordPress warning.
         $classes = $state === 'warning' ? 'notice notice-warning inline ' : '';
         echo '<div class="' . $classes . 'gfbrc-rule-status gfbrc-status-' .
             esc_attr($state) . '" data-gfbrc-status="' . esc_attr($state) .
             '"><p class="gfbrc-status-heading"><strong>' . esc_html($title) .
             '</strong></p><p class="gfbrc-status-detail">' . esc_html($detail) . '</p>';
+        if (isset($status[3])) {
+            echo '<p>' . esc_html(__('Illustrative filename only:', 'gf-bulk-rename-counter')) .
+                ' <code><bdi dir="ltr">' . esc_html($status[3]) . '</bdi></code></p>';
+        }
         if ($state === 'unchanged') {
             echo '<p>' . esc_html__('Unchanged filenames here reflect the current configuration, not proof of a download failure. Individual missing Entry values can also leave Legacy names unchanged.', 'gf-bulk-rename-counter') . '</p>';
         }
@@ -132,9 +138,14 @@ final class Admin_Experience {
             esc_html__('Choose a naming rule below. Your original uploaded files are never renamed.', 'gf-bulk-rename-counter') . '</p>';
     }
 
+    /** Entry List only; never mount download workflows on native Entry Detail. */
+    public static function is_entry_list(): bool {
+        return ($_GET['page'] ?? '') === 'gf_entries' && in_array($_GET['view'] ?? '', ['', 'entries'], true);
+    }
+
     /** Compact, read-only orientation adjacent to the native GF Entry actions. */
     public static function entries_footer(): void {
-        if (($_GET['page'] ?? '') !== 'gf_entries' ||
+        if (!self::is_entry_list() ||
             !class_exists('GFAPI') ||
             !\GFCommon::current_user_can_any('gravityforms_view_entries')) { return; }
         $id = isset($_GET['id']) && is_scalar($_GET['id']) ? absint($_GET['id']) : 0;
@@ -144,27 +155,56 @@ final class Admin_Experience {
         echo '<section id="gfbrc-entries-guide" aria-labelledby="gfbrc-guide-title">';
         echo '<h2 id="gfbrc-guide-title">' .
             esc_html__('File downloads and naming', 'gf-bulk-rename-counter') . '</h2>';
+        echo '<p class="gfbrc-form-context"><strong>' . esc_html(sprintf(__('Form: %1$s (ID %2$d)', 'gf-bulk-rename-counter'), (string)($form['title'] ?? ''), $id)) . '</strong></p>';
         echo '<p class="gfbrc-lead">' . esc_html__('First select which Entries to download. Naming is configured separately and changes only filenames inside the ZIP.', 'gf-bulk-rename-counter') . '</p>';
-        echo '<details><summary>' . esc_html__('Which download should I use?', 'gf-bulk-rename-counter') .
-            '</summary><ul>';
+        echo '<fieldset id="gfbrc-intents"><legend>' . esc_html__('Which download should I use?', 'gf-bulk-rename-counter') . '</legend>';
         foreach ([
-            __('Selected: tick rows on this page; choose Download Flat ZIP with Rename from Bulk Actions, then Apply.', 'gf-bulk-rename-counter'),
-            __('All matching: select all matching Entries with the checkbox near Bulk Actions; current filters apply across pages, up to 500 Entries.', 'gf-bulk-rename-counter'),
-            __('NEW: check for an unconfirmed batch (the first batch may include existing Entries). Download and review; only explicit receipt confirmation moves NEW coverage.', 'gf-bulk-rename-counter'),
-            __('ALL: check all active Entries in this form regardless of filters or selected rows. It does not change NEW coverage.', 'gf-bulk-rename-counter'),
-            __('Recent N: check the last 50, 100, 200 or 500 active Entries in this form by Entry ID. It does not change NEW coverage.', 'gf-bulk-rename-counter'),
-        ] as $instruction) {
-            echo '<li>' . esc_html($instruction) . '</li>';
+            'selected' => [__('Files from specific checked Entries', 'gf-bulk-rename-counter'), 'Selected'],
+            'filtered' => [__('Files matching the current search or filter', 'gf-bulk-rename-counter'), 'All matching'],
+            'recent' => [__('Files from the most recent Entries', 'gf-bulk-rename-counter'), 'Recent N'],
+            'new' => [__('New Entries with explicit receipt confirmation', 'gf-bulk-rename-counter'), 'NEW'],
+            'all' => [__('All eligible files in this form', 'gf-bulk-rename-counter'), 'ALL'],
+        ] as $mode => [$label, $identifier]) {
+            echo '<button type="button" class="button gfbrc-intent" data-gfbrc-intent="' . esc_attr($mode) .
+                '" aria-pressed="false" aria-controls="gfbrc-' . esc_attr($mode) . '-panel" disabled>' .
+                esc_html($label) . ' <bdi dir="ltr">(' . esc_html($identifier) . ')</bdi></button>';
         }
-        echo '</ul></details>';
+        echo '</fieldset><p id="gfbrc-mode-unavailable" class="description" hidden>' .
+            esc_html(__('Some choices are unavailable on this page. Use the native Entry List when row selection is available.', 'gf-bulk-rename-counter')) . '</p>';
+        echo '<div id="gfbrc-other-results" role="status" aria-live="polite"></div>';
         echo '<h3 class="gfbrc-current-heading">' . esc_html__('How filenames will be generated for this form', 'gf-bulk-rename-counter') . '</h3>';
         self::render_status($form);
         echo '<p class="description">' . esc_html__('Legacy may keep original names for missing or zero counters. Invalid Single Field or Composite values stop independent ZIP preparation.', 'gf-bulk-rename-counter') . '</p>';
+        echo '<details><summary>' . esc_html(__('Original Bulk Download and naming', 'gf-bulk-rename-counter')) . '</summary><p>' .
+            esc_html(__('The original Bulk Download action uses global Legacy settings only. All five independent ZIP choices use this form’s effective rule. Illustrations are examples, not real Entry previews; missing counters and collisions can change the final names.', 'gf-bulk-rename-counter')) . '</p></details>';
         echo '</section>';
+        foreach ([
+            'selected' => __('Selected: tick rows on this page; choose Download Flat ZIP with Rename from Bulk Actions, then Apply.', 'gf-bulk-rename-counter'),
+            'filtered' => __('All matching: select all matching Entries with the checkbox near Bulk Actions; current filters apply across pages, up to 500 Entries.', 'gf-bulk-rename-counter'),
+        ] as $mode => $instruction) {
+            echo '<section id="gfbrc-' . esc_attr($mode) . '-panel" hidden><h2 tabindex="-1">' .
+                esc_html($mode === 'selected' ? 'Selected' : 'All matching') . '</h2><p>' . esc_html($instruction) . '</p>';
+            if ($mode === 'selected') {
+                echo '<p>' . esc_html(__('Clear the all-matching selection before applying Selected. This choice does not change your checked rows or the native Bulk Actions menu.', 'gf-bulk-rename-counter')) . '</p>';
+            } else {
+                echo '<p>' . esc_html(__('Use the independent Flat ZIP action and Apply. Checked rows do not limit All matching; narrow the current filters if more than 500 Entries match.', 'gf-bulk-rename-counter')) . '</p><p id="gfbrc-filter-scope" role="status"></p>';
+            }
+            echo '<p class="description">' . esc_html(__('This download does not change NEW history.', 'gf-bulk-rename-counter')) . '</p></section>';
+        }
         ?>
 <style id="gfbrc-guide-style">
 /* GFBRC-only workspace; never restyle native GF tablenav or other wp-admin forms. */
-#gfbrc-entries-workspace{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;width:100%;max-width:980px;margin:16px 0}
+#gfbrc-entries-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;width:100%;max-width:980px;margin:16px 0}
+#gfbrc-intents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px;margin:12px 0;padding:0;border:0}
+#gfbrc-intents legend{font-weight:600;margin:0 0 8px;padding:0}
+#gfbrc-intents .button{white-space:normal;height:auto;min-height:44px;text-align:start;padding:8px 12px;line-height:1.55}
+#gfbrc-intents .button[aria-pressed=true]{border:2px solid #2271b1;background:#f0f6fc;font-weight:600}
+#gfbrc-other-results:not(:empty){border-inline-start:3px solid #dba617;padding:8px 12px;background:#fff8e5;margin:12px 0;overflow-wrap:anywhere}
+#gfbrc-other-results p{margin:4px 0}
+#gfbrc-new-diagnostic[data-risk=true]{background:#fff8e5;border-inline-start:3px solid #dba617;padding:10px 12px}
+#gfbrc-new-diagnostic ul,#gfbrc-zero-review ul{padding-inline-start:1.5em;list-style:disc}
+#gfbrc-zero-review summary{cursor:pointer;min-height:24px}
+#gfbrc-entries-workspace a:focus-visible,#gfbrc-entries-workspace summary:focus-visible{outline:2px solid #2271b1;outline-offset:2px}
 #gfbrc-entries-workspace>section{box-sizing:border-box;min-width:0;margin:0;padding:18px 20px;border:1px solid #c3c4c7;background:#fff;overflow-wrap:anywhere}
 #gfbrc-entries-workspace>#gfbrc-recent-panel{grid-column:1/-1}
 #gfbrc-entries-guide{box-sizing:border-box;grid-column:1/-1;max-width:980px;margin:12px 0;padding:18px 20px;border:1px solid #c3c4c7;background:#fff;overflow-wrap:anywhere}
@@ -204,16 +244,78 @@ final class Admin_Experience {
 <script id="gfbrc-guide-position">
 (function () {
   var guide = document.getElementById('gfbrc-entries-guide');
+  if (!guide) return;
   var apply = document.getElementById('doaction');
-  if (!guide || !apply) return;
-  var anchor = apply.closest('.tablenav') || apply;
-  var workspace = document.getElementById('gfbrc-entries-workspace');
-  if (!workspace) {
-    workspace = document.createElement('div');
-    workspace.id = 'gfbrc-entries-workspace';
-    anchor.insertAdjacentElement('afterend', workspace);
+  var workspace = document.createElement('div');
+  workspace.id = 'gfbrc-entries-workspace';
+  if (apply) (apply.closest('.tablenav') || apply).insertAdjacentElement('afterend', workspace);
+  else guide.insertAdjacentElement('beforebegin', workspace);
+  workspace.appendChild(guide);
+  ['selected','filtered'].forEach(function(mode) {workspace.appendChild(document.getElementById('gfbrc-'+mode+'-panel'));});
+  function initialise() {
+    var buttons = Array.from(guide.querySelectorAll('[data-gfbrc-intent]'));
+    var active = '';
+    var modeNames = {selected:'Selected',filtered:'All matching',recent:'Recent N',new:'NEW',all:'ALL'};
+    var resultBox = document.getElementById('gfbrc-other-results');
+    var flatScript = document.getElementById('gfbrc-independent-flat-zip');
+    var cfg = flatScript ? JSON.parse(flatScript.dataset.config) : null;
+    var nativeAction = cfg && document.querySelector('select[name="action"] option[value="'+cfg.action+'"], select[name="action2"] option[value="'+cfg.action+'"]');
+    var nativeApply = document.getElementById('doaction') || document.getElementById('doaction2');
+    var filteredText = document.getElementById('gfbrc-filter-scope');
+    if (cfg) {
+      filteredText.textContent = !cfg.scopeSeal || !cfg.effectiveSeal || !cfg.effectiveCapture || !Number.isSafeInteger(cfg.matchingCount)
+        ? cfg.scopeUnavailable : cfg.matchingCount===0 ? cfg.noMatches : cfg.matchingCount>500 ? cfg.overLimit :
+          cfg.confirmGlobal.replace('%d', String(cfg.matchingCount));
+    }
+    function syncResults() {
+      resultBox.replaceChildren();
+      ['new','all','recent'].forEach(function(mode) {
+        if (mode === active) return;
+        var result = document.getElementById('gfbrc-'+mode+'-result');
+        if (!result || !result.textContent.trim()) return;
+        var line = document.createElement('p');
+        var label = document.createElement('bdi'); label.dir='ltr'; label.textContent=modeNames[mode]+': ';
+        line.append(label, document.createTextNode(result.textContent));
+        if (mode === 'new') {
+          var diagnostic = document.getElementById('gfbrc-new-diagnostic-meaning');
+          if (diagnostic && diagnostic.textContent) line.append(document.createTextNode(' '+diagnostic.textContent));
+        }
+        resultBox.appendChild(line);
+      });
+    }
+    buttons.forEach(function(button) {
+      var mode = button.dataset.gfbrcIntent;
+      var panel = document.getElementById('gfbrc-'+mode+'-panel');
+      var nativeMode = mode === 'selected' || mode === 'filtered';
+      button.disabled = !panel || (nativeMode && (!nativeAction || !nativeApply ||
+        (mode === 'selected' && !document.querySelector('input[type="checkbox"][name="entry[]"],input[type="checkbox"][name="lead[]"],input[type="checkbox"][name="entry_ids[]"]')) ||
+        (mode === 'filtered' && !document.getElementById('gfbrc-all-matching') && !document.getElementById('all_entries'))));
+      if (panel) panel.hidden = true;
+      button.addEventListener('click', function() {
+        if (button.disabled) return;
+        active = mode;
+        buttons.forEach(function(other) {
+          var target = document.getElementById('gfbrc-'+other.dataset.gfbrcIntent+'-panel');
+          other.setAttribute('aria-pressed',String(other===button));
+          if (target) target.hidden = other!==button;
+        });
+        syncResults();
+        var heading = panel.querySelector('h2');
+        if (heading) {heading.tabIndex=-1;heading.focus();}
+      });
+    });
+    document.getElementById('gfbrc-mode-unavailable').hidden = !buttons.some(function(b){return b.disabled;});
+    ['new','all','recent'].forEach(function(mode) {
+      var result = document.getElementById('gfbrc-'+mode+'-result');
+      if (result) new MutationObserver(syncResults).observe(result,{childList:true,subtree:true,characterData:true});
+    });
+    var diag = document.getElementById('gfbrc-new-diagnostic');
+    if (diag) new MutationObserver(syncResults).observe(diag,{childList:true,subtree:true,characterData:true});
   }
-  workspace.insertAdjacentElement('afterbegin', guide);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialise, {once:true});
+  else initialise();
+  // Back/forward cache may restore a prepared operation after native navigation.
+  window.addEventListener('pageshow', function(event){if(event.persisted) window.location.reload();});
 })();
 </script>
         <?php

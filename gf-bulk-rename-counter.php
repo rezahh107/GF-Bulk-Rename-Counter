@@ -101,7 +101,7 @@ final class Plugin {
         add_filter( 'bdfgf_entry_filename', [ $handler, 'rename_by_counter' ], 10, 3 );
         Flat_Zip_Download::register();
         add_filter( 'gform_toolbar_menu', [ Admin_Experience::class, 'gf_toolbar' ], 10, 2 );
-        add_action( 'admin_footer', [ Admin_Experience::class, 'entries_footer' ], 30 );
+        add_action( 'admin_footer', [ Admin_Experience::class, 'entries_footer' ], 9 );
     }
 
     public function missing_gf_notice(): void {

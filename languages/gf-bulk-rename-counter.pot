@@ -5,10 +5,10 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid " and review %d Entries with no files"
+msgid " and review %d Entries without eligible files in the plan"
 msgstr ""
 
-msgid "%1$d Entries / %2$d eligible files / %3$d Entries with no files. "
+msgid "%1$d Entries / %2$d eligible files / %3$d Entries without an eligible file in the plan. "
 msgstr ""
 
 msgid "%1$d active Entries / %2$d eligible files / %3$d Entries without files. Entire form; filters, pages, selection and NEW history are ignored."
@@ -27,6 +27,9 @@ msgid "1. Which Entries should be downloaded?"
 msgstr ""
 
 msgid "2. What names should the downloaded files have?"
+msgstr ""
+
+msgid "A discrepancy was confirmed in this check. Review the affected Entries before confirming receipt."
 msgstr ""
 
 msgid "ALL Entries or eligible source files changed before ZIP delivery; check ALL again"
@@ -48,6 +51,9 @@ msgid "ALL check failed"
 msgstr ""
 
 msgid "ALL consistent selection snapshot unavailable"
+msgstr ""
+
+msgid "ALL download requested. Check your browser for the ZIP or an error. Check ALL again before another download."
 msgstr ""
 
 msgid "ALL failed: %s — no partial ZIP delivered."
@@ -95,7 +101,7 @@ msgstr ""
 msgid "ALL — Download all eligible files"
 msgstr ""
 
-msgid "ALL: check all active Entries in this form regardless of filters or selected rows. It does not change NEW coverage."
+msgid "All eligible files in this form"
 msgstr ""
 
 msgid "All matching Entries (Flat ZIP only; maximum 500)"
@@ -155,7 +161,13 @@ msgstr ""
 msgid "Check NEW"
 msgstr ""
 
+msgid "Check Recent N"
+msgstr ""
+
 msgid "Check your saved ZIP or explicitly review the zero-file Entries first."
+msgstr ""
+
+msgid "Checking Recent N Entries and files…"
 msgstr ""
 
 msgid "Checking exact Entries and files…"
@@ -179,7 +191,13 @@ msgstr ""
 msgid "Choose the download scope on the Gravity Forms Entries page."
 msgstr ""
 
+msgid "Clear the all-matching selection before applying Selected. This choice does not change your checked rows or the native Bulk Actions menu."
+msgstr ""
+
 msgid "Closed ZIP unreadable"
+msgstr ""
+
+msgid "Completeness could not be established. Any listed discrepancies are provisional, not confirmed."
 msgstr ""
 
 msgid "Composite"
@@ -212,13 +230,22 @@ msgstr ""
 msgid "Configure GF Bulk Rename for this form"
 msgstr ""
 
+msgid "Confirm and download Recent N ZIP"
+msgstr ""
+
 msgid "Confirm receipt and advance NEW"
+msgstr ""
+
+msgid "Confirming receipt can exclude these Entries from later NEW downloads even if the discrepancy remains. Inspect and check again when appropriate; do not assume a matched ZIP resolves the discrepancy."
 msgstr ""
 
 msgid "Consistent Entry selection snapshot unavailable"
 msgstr ""
 
 msgid "Consistent NEW snapshot unavailable"
+msgstr ""
+
+msgid "Could not verify the complete Recent N selection"
 msgstr ""
 
 msgid "Counter Field ID"
@@ -254,6 +281,9 @@ msgstr ""
 msgid "Download has not completed in the browser"
 msgstr ""
 
+msgid "Download requested. Check your browser for the ZIP or an error. To download again, check Recent N first."
+msgstr ""
+
 msgid "Download verified ZIP"
 msgstr ""
 
@@ -278,10 +308,19 @@ msgstr ""
 msgid "Effective Entry List filter criteria changed; reload the list"
 msgstr ""
 
-msgid "Entry %1$d, field %2$s, slot %3$d: eligible file occurrence missing from NEW plan"
+msgid "Entries in this batch with no eligible file in the download plan (%d)"
+msgstr ""
+
+msgid "Entry %1$d, field %2$s, occurrence %3$d: eligible file occurrence missing from NEW plan"
+msgstr ""
+
+msgid "Entry %1$d, field %2$s, occurrence %3$d: possibly missing from NEW plan"
 msgstr ""
 
 msgid "Entry %1$d: eligible Entry missing from NEW selection"
+msgstr ""
+
+msgid "Entry %1$d: possibly missing from NEW selection"
 msgstr ""
 
 msgid "Entry List authorization context changed or expired"
@@ -341,7 +380,13 @@ msgstr ""
 msgid "Files changed since NEW selection; prepare a fresh operation"
 msgstr ""
 
-msgid "Find Entries not yet covered by a confirmed receipt. The first batch may include existing Entries."
+msgid "Files from specific checked Entries"
+msgstr ""
+
+msgid "Files from the most recent Entries"
+msgstr ""
+
+msgid "Files matching the current search or filter"
 msgstr ""
 
 msgid "First select which Entries to download. Naming is configured separately and changes only filenames inside the ZIP."
@@ -363,6 +408,9 @@ msgid "Form unavailable"
 msgstr ""
 
 msgid "Form unavailable."
+msgstr ""
+
+msgid "Form: %1$s (ID %2$d)"
 msgstr ""
 
 msgid "GF Bulk Rename"
@@ -419,7 +467,16 @@ msgstr ""
 msgid "How filenames will be generated for this form"
 msgstr ""
 
+msgid "I explicitly reviewed the listed Entries with no eligible file in the plan."
+msgstr ""
+
 msgid "I saved and checked the ZIP (or reviewed the zero-file Entries)"
+msgstr ""
+
+msgid "I saved and checked the ZIP and explicitly reviewed the listed Entries with no eligible file in the plan."
+msgstr ""
+
+msgid "Illustrative filename only:"
 msgstr ""
 
 msgid "Inconsistent deleted-file flag and URL list"
@@ -480,6 +537,9 @@ msgid "Invalid GF Entry identity for upload lock"
 msgstr ""
 
 msgid "Invalid NEW operation identity"
+msgstr ""
+
+msgid "Invalid Recent N request"
 msgstr ""
 
 msgid "Invalid download request"
@@ -590,6 +650,9 @@ msgstr ""
 msgid "NEW acknowledgment status could not be determined. The server may have recorded it. Reload Entries and check NEW before confirming again; do not assume coverage is unchanged."
 msgstr ""
 
+msgid "NEW cannot be narrowed with filters. If more than 500 Entries are eligible, ALL or Recent N may obtain files but cannot advance or unblock NEW."
+msgstr ""
+
 msgid "NEW coverage changed in another tab; prepare again"
 msgstr ""
 
@@ -638,6 +701,9 @@ msgstr ""
 msgid "NEW requires transactional Gravity Forms Entry and field storage"
 msgstr ""
 
+msgid "NEW tracks newly created Entries using its own receipt history, not your last download. Other download methods do not change NEW history, even when they contain the same files. The first batch may include existing Entries."
+msgstr ""
+
 msgid "NEW — newly created Entries"
 msgstr ""
 
@@ -645,9 +711,6 @@ msgid "NEW: Receipt/review confirmation recorded in NEW coverage (Entry count: %
 msgstr ""
 
 msgid "NEW: Receipt/review for this batch was already confirmed (Entry count: %d). NEW coverage was not advanced again."
-msgstr ""
-
-msgid "NEW: check for an unconfirmed batch (the first batch may include existing Entries). Download and review; only explicit receipt confirmation moves NEW coverage."
 msgstr ""
 
 msgid "Name files in independent ZIP downloads (one form at a time)"
@@ -686,13 +749,16 @@ msgstr ""
 msgid "Native Gravity Forms query resolver unavailable"
 msgstr ""
 
+msgid "New Entries with explicit receipt confirmation"
+msgstr ""
+
 msgid "No Counter Field ID is configured. Original filenames are intentional for Legacy and inherited independent ZIP downloads."
 msgstr ""
 
 msgid "No Entries match the current form and filters."
 msgstr ""
 
-msgid "No ZIP exists for this batch; explicitly review the file-free Entries."
+msgid "No ZIP exists for this batch; explicitly review the Entries without eligible files in the plan."
 msgstr ""
 
 msgid "No ZIP exists for this scope."
@@ -701,16 +767,37 @@ msgstr ""
 msgid "No eligible files found"
 msgstr ""
 
+msgid "No mismatch was observed in this bounded check; this is not proof of complete receipt."
+msgstr ""
+
+msgid "No validated individual discrepancy details are available."
+msgstr ""
+
 msgid "Non-unique or invalid Entry in selection"
 msgstr ""
 
 msgid "Not authorized"
 msgstr ""
 
+msgid "Number of active Entries"
+msgstr ""
+
 msgid "Observed omissions: %d; details (up to 10): "
 msgstr ""
 
+msgid "Occurrence position is counted from 1; identical repeated references may not identify a unique missing file."
+msgstr ""
+
+msgid "Only the first %1$d of %2$d reported details are shown."
+msgstr ""
+
+msgid "Open Entry %d (new tab)"
+msgstr ""
+
 msgid "Operation no longer available"
+msgstr ""
+
+msgid "Original Bulk Download and naming"
 msgstr ""
 
 msgid "Output buffer cleanup failed to make progress"
@@ -740,13 +827,34 @@ msgstr ""
 msgid "Position"
 msgstr ""
 
+msgid "Possible omissions, not confirmed: %d; details (up to 10): "
+msgstr ""
+
 msgid "Read-only, time-bounded diagnostic; not proof of saved ZIP or receipt. ACK remains a separate explicit decision."
 msgstr ""
 
 msgid "Receiving and verifying the ZIP in this browser…"
 msgstr ""
 
+msgid "Recent N changed, expired or was already used. Check again before downloading."
+msgstr ""
+
+msgid "Recent N could not be checked. Check again before downloading."
+msgstr ""
+
+msgid "Recent N exceeds available memory, time or temporary space. Try fewer Entries."
+msgstr ""
+
+msgid "Recent N requires transactional Gravity Forms storage"
+msgstr ""
+
+msgid "Recent N — Download files from recent Entries"
+msgstr ""
+
 msgid "Referenced upload missing or unreadable"
+msgstr ""
+
+msgid "Requested: %1$d. Active Entries: %2$d. Eligible files: %3$d. Entries without files: %4$d."
 msgstr ""
 
 msgid "Review naming settings for this form"
@@ -791,7 +899,7 @@ msgstr ""
 msgid "Selected form unavailable"
 msgstr ""
 
-msgid "Selected, All matching, NEW and ALL use a saved rule for their form; without one, they inherit the existing Legacy defaults."
+msgid "Selected, All matching, Recent N, NEW and ALL use a saved rule for their form; without one, they inherit the existing Legacy defaults."
 msgstr ""
 
 msgid "Selected: tick rows on this page; choose Download Flat ZIP with Rename from Bulk Actions, then Apply."
@@ -818,16 +926,34 @@ msgstr ""
 msgid "Snapshot commit failed"
 msgstr ""
 
+msgid "Some choices are unavailable on this page. Use the native Entry List when row selection is available."
+msgstr ""
+
 msgid "Target Form"
 msgstr ""
 
 msgid "Temporary ZIP unavailable"
 msgstr ""
 
+msgid "The observed exclusions agree with the current NEW contract; they are not reported as missing files."
+msgstr ""
+
+msgid "The original Bulk Download action uses global Legacy settings only. All five independent ZIP choices use this form’s effective rule. Illustrations are examples, not real Entry previews; missing counters and collisions can change the final names."
+msgstr ""
+
+msgid "The prepared Entry identities could not be verified. Check NEW again before review."
+msgstr ""
+
 msgid "The saved naming fields or order are no longer valid. Reopen and save this form rule before using independent ZIP downloads."
 msgstr ""
 
 msgid "This button saves only the selected form rule, not the separate Legacy settings above. Avoid personal data in filename fields."
+msgstr ""
+
+msgid "This download does not change NEW history."
+msgstr ""
+
+msgid "This list describes the download plan, not independent proof of absent uploads. Open Entries to inspect them; if anything changes, check NEW again."
 msgstr ""
 
 msgid "This operation has no files; confirm the zero-file review explicitly"
@@ -872,7 +998,13 @@ msgstr ""
 msgid "Untitled field"
 msgstr ""
 
+msgid "Use the independent Flat ZIP action and Apply. Checked rows do not limit All matching; narrow the current filters if more than 500 Entries match."
+msgstr ""
+
 msgid "Use the original Bulk Download action? Choose the form and the field that already contains its counter."
+msgstr ""
+
+msgid "Uses the whole form, starting with the highest Entry ID. Search, filters, pages, checked rows and NEW history do not limit this download."
 msgstr ""
 
 msgid "Validated ZIP response unavailable"
@@ -927,58 +1059,4 @@ msgid "— Choose a text or number field —"
 msgstr ""
 
 msgid "— Select a form —"
-msgstr ""
-
-msgid "Invalid Recent N request"
-msgstr ""
-
-msgid "Recent N exceeds available memory, time or temporary space. Try fewer Entries."
-msgstr ""
-
-msgid "Could not verify the complete Recent N selection"
-msgstr ""
-
-msgid "Recent N requires transactional Gravity Forms storage"
-msgstr ""
-
-msgid "Recent N changed, expired or was already used. Check again before downloading."
-msgstr ""
-
-msgid "Checking Recent N Entries and files…"
-msgstr ""
-
-msgid "Requested: %1$d. Active Entries: %2$d. Eligible files: %3$d. Entries without files: %4$d."
-msgstr ""
-
-msgid "Recent N could not be checked. Check again before downloading."
-msgstr ""
-
-msgid "Download requested. Check your browser for the ZIP or an error. To download again, check Recent N first."
-msgstr ""
-
-msgid "Recent N — Download files from recent Entries"
-msgstr ""
-
-msgid "Uses the whole form, starting with the highest Entry ID. Search, filters, pages, checked rows and NEW history do not limit this download."
-msgstr ""
-
-msgid "Number of active Entries"
-msgstr ""
-
-msgid "Check Recent N"
-msgstr ""
-
-msgid "Confirm and download Recent N ZIP"
-msgstr ""
-
-msgid "Recent N: check the last 50, 100, 200 or 500 active Entries in this form by Entry ID. It does not change NEW coverage."
-msgstr ""
-
-msgid "Possible omissions, not confirmed: %d; details (up to 10): "
-msgstr ""
-
-msgid "Entry %1$d: possibly missing from NEW selection"
-msgstr ""
-
-msgid "Entry %1$d, field %2$s, slot %3$d: possibly missing from NEW plan"
 msgstr ""

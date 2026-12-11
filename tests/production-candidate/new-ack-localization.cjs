@@ -3,6 +3,7 @@
  * an unrelated synthetic unknown response is used only for fail-closed UI testing.
  */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const crypto=require('node:crypto');
 const {chromium}=require('playwright-core');
@@ -37,6 +38,7 @@ const {chromium}=require('playwright-core');
     async function open(){
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,
         {waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').waitFor();
       const lang=await page.evaluate(()=>document.documentElement.lang);
       if(!lang.toLowerCase().startsWith(locale==='fa_IR'?'fa':'en'))
@@ -198,8 +200,11 @@ const {chromium}=require('playwright-core');
     const mixed={...confirmed,classification:'INCONCLUSIVE',reason:'source_or_selection_unstable'};
     const unknownOnly={...observed,classification:'INCONCLUSIVE',discrepancies:[],mismatch_count:0};
     const healthy={...unknownOnly,classification:'NO_OBSERVED_MISMATCH'};
+    const excluded={...healthy,classification:'EXPECTED_EXCLUSION',excluded_entries:1};
+    const invalid={...mixed,discrepancies:[{entry_id:-1,field_id:'2',slot:0,reason:omission[0].reason}]};
+    const truncated={...confirmed,mismatch_count:12,discrepancies:Array.from({length:10},(_,i)=>({...omission[0],entry_id:123+i}))};
     await require('./diagnostic-render-controls.cjs').checkDiagnosticRendering(
-      page,{confirmed,mixed,unknown:unknownOnly,healthy},locale,
+      page,{confirmed,mixed,unknown:unknownOnly,healthy,excluded,invalid,truncated},locale,
       ()=>JSON.stringify([mutate('read_coverage').state,mutate('read_pending').state]));
 
   } finally{await browser.close()}

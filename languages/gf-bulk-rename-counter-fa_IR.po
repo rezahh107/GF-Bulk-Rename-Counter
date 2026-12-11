@@ -8,11 +8,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-msgid " and review %d Entries with no files"
-msgstr " و بررسی %d ورودی بدون فایل"
+msgid " and review %d Entries without eligible files in the plan"
+msgstr " و بررسی %d ورودی بدون فایل واجد شرایط در برنامه دانلود"
 
-msgid "%1$d Entries / %2$d eligible files / %3$d Entries with no files. "
-msgstr "%1$d ورودی / %2$d فایل واجد شرایط / %3$d ورودی بدون فایل. "
+msgid "%1$d Entries / %2$d eligible files / %3$d Entries without an eligible file in the plan. "
+msgstr "%1$d ورودی / %2$d فایل واجد شرایط / %3$d ورودی بدون فایل واجد شرایط در برنامه دانلود. "
 
 msgid "%1$d active Entries / %2$d eligible files / %3$d Entries without files. Entire form; filters, pages, selection and NEW history are ignored."
 msgstr "%1$d ورودی فعال / %2$d فایل واجد شرایط / %3$d ورودی بدون فایل. کل فرم بررسی می‌شود و فیلترها، صفحه‌بندی، انتخاب‌ها و سابقهٔ NEW نادیده گرفته می‌شوند."
@@ -31,6 +31,9 @@ msgstr "۱. فایل‌های کدام ورودی‌ها را می‌خواهی�
 
 msgid "2. What names should the downloaded files have?"
 msgstr "۲. فایل‌های دانلودی چه نامی داشته باشند؟"
+
+msgid "A discrepancy was confirmed in this check. Review the affected Entries before confirming receipt."
+msgstr "در این بررسی مغایرت تأیید شده است. پیش از تأیید دریافت، ورودی‌های متأثر را بررسی کنید."
 
 msgid "ALL Entries or eligible source files changed before ZIP delivery; check ALL again"
 msgstr "ورودی‌های ALL یا فایل‌های مبدأ واجد شرایط پیش از تحویل ZIP تغییر کردند؛ ALL را دوباره بررسی کنید"
@@ -52,6 +55,9 @@ msgstr "بررسی ALL ناموفق بود"
 
 msgid "ALL consistent selection snapshot unavailable"
 msgstr "تصویر سازگار از انتخاب ALL در دسترس نیست"
+
+msgid "ALL download requested. Check your browser for the ZIP or an error. Check ALL again before another download."
+msgstr "درخواست دانلود ALL ارسال شد. ZIP یا خطا را در مرورگر بررسی کنید. پیش از دانلود دوباره، ALL را بررسی کنید."
 
 msgid "ALL failed: %s — no partial ZIP delivered."
 msgstr "عملیات ALL ناموفق بود: %s — هیچ ZIP ناقصی تحویل داده نشد."
@@ -98,8 +104,8 @@ msgstr "اندازهٔ منبع ALL از محدودهٔ اعداد صحیح پش
 msgid "ALL — Download all eligible files"
 msgstr "ALL — دانلود همهٔ فایل‌های واجد شرایط"
 
-msgid "ALL: check all active Entries in this form regardless of filters or selected rows. It does not change NEW coverage."
-msgstr "ALL: فایل‌های همهٔ ورودی‌های فعال این فرم را، بدون توجه به فیلتر و ردیف‌های انتخاب‌شده، بررسی می‌کند و سابقهٔ پوشش NEW را تغییر نمی‌دهد."
+msgid "All eligible files in this form"
+msgstr "تمام فایل‌های واجد شرایط فرم"
 
 msgid "All matching Entries (Flat ZIP only; maximum 500)"
 msgstr "همهٔ ورودی‌های مطابق فیلتر (فقط ZIP بدون پوشه‌بندی؛ حداکثر ۵۰۰ ورودی)"
@@ -158,8 +164,14 @@ msgstr "بررسی ALL"
 msgid "Check NEW"
 msgstr "بررسی NEW"
 
+msgid "Check Recent N"
+msgstr "بررسی ورودی‌های اخیر"
+
 msgid "Check your saved ZIP or explicitly review the zero-file Entries first."
 msgstr "ابتدا ZIP ذخیره‌شده را بررسی کنید یا ورودی‌های بدون فایل را صریحاً بازبینی کنید."
+
+msgid "Checking Recent N Entries and files…"
+msgstr "در حال بررسی ورودی‌های اخیر و فایل‌ها…"
 
 msgid "Checking exact Entries and files…"
 msgstr "در حال بررسی دقیق ورودی‌ها و فایل‌ها…"
@@ -182,8 +194,14 @@ msgstr "روش نام‌گذاری این فرم را انتخاب کنید. ح�
 msgid "Choose the download scope on the Gravity Forms Entries page."
 msgstr "محدوده دانلود را در صفحه ورودی‌های Gravity Forms انتخاب کنید."
 
+msgid "Clear the all-matching selection before applying Selected. This choice does not change your checked rows or the native Bulk Actions menu."
+msgstr "پیش از اجرای Selected، انتخاب همه موارد مطابق فیلتر را غیرفعال کنید. انتخاب این روش، ردیف‌های تیک‌خورده یا منوی عملیات گروهی اصلی را تغییر نمی‌دهد."
+
 msgid "Closed ZIP unreadable"
 msgstr "ZIP بسته‌شده قابل خواندن نیست"
+
+msgid "Completeness could not be established. Any listed discrepancies are provisional, not confirmed."
+msgstr "کامل بودن قابل احراز نیست. مغایرت‌های فهرست‌شده احتمالی هستند، نه تأییدشده."
 
 msgid "Composite"
 msgstr "Composite (ترکیبی)"
@@ -215,14 +233,23 @@ msgstr "تا اصلاح پیکربندی، نباید انتظار دانلود 
 msgid "Configure GF Bulk Rename for this form"
 msgstr "پیکربندی GF Bulk Rename برای این فرم"
 
+msgid "Confirm and download Recent N ZIP"
+msgstr "تأیید و دانلود ZIP ورودی‌های اخیر"
+
 msgid "Confirm receipt and advance NEW"
 msgstr "تأیید دریافت و ثبت در سابقهٔ NEW"
+
+msgid "Confirming receipt can exclude these Entries from later NEW downloads even if the discrepancy remains. Inspect and check again when appropriate; do not assume a matched ZIP resolves the discrepancy."
+msgstr "تأیید دریافت می‌تواند این ورودی‌ها را حتی در صورت باقی‌ماندن مغایرت از دانلودهای بعدی NEW خارج کند. در صورت نیاز بررسی و NEW را دوباره کنترل کنید؛ تطابق ZIP به‌معنی رفع مغایرت نیست."
 
 msgid "Consistent Entry selection snapshot unavailable"
 msgstr "امکان تهیهٔ تصویر سازگار از انتخاب ورودی‌ها نیست"
 
 msgid "Consistent NEW snapshot unavailable"
 msgstr "امکان تهیهٔ تصویر سازگار از وضعیت NEW وجود ندارد"
+
+msgid "Could not verify the complete Recent N selection"
+msgstr "بررسی کامل ورودی‌های اخیر ممکن نشد."
 
 msgid "Counter Field ID"
 msgstr "شناسهٔ فیلد شمارنده (Counter Field ID)"
@@ -257,6 +284,9 @@ msgstr "فایل‌های واجد شرایط همهٔ ورودی‌های فع�
 msgid "Download has not completed in the browser"
 msgstr "دانلود در مرورگر کامل نشده است"
 
+msgid "Download requested. Check your browser for the ZIP or an error. To download again, check Recent N first."
+msgstr "درخواست دانلود ارسال شد. نتیجهٔ دانلود یا خطا را در مرورگر بررسی کنید. برای دانلود دوباره، ورودی‌های اخیر را دوباره بررسی کنید."
+
 msgid "Download verified ZIP"
 msgstr "دانلود ZIP راستی‌آزمایی‌شده"
 
@@ -281,11 +311,20 @@ msgstr "نام‌های برنامه‌ریزی‌شده تکراری‌اند"
 msgid "Effective Entry List filter criteria changed; reload the list"
 msgstr "معیارهای مؤثر فیلتر فهرست ورودی‌ها تغییر کرده‌اند؛ فهرست را بازخوانی کنید"
 
-msgid "Entry %1$d, field %2$s, slot %3$d: eligible file occurrence missing from NEW plan"
+msgid "Entries in this batch with no eligible file in the download plan (%d)"
+msgstr "ورودی‌های این نوبت که در برنامه دانلود فایل واجد شرایط ندارند (%d)"
+
+msgid "Entry %1$d, field %2$s, occurrence %3$d: eligible file occurrence missing from NEW plan"
 msgstr "ورودی %1$d، فیلد %2$s، جایگاه %3$d: رخداد فایل واجدشرایط از برنامه NEW جا افتاده است"
+
+msgid "Entry %1$d, field %2$s, occurrence %3$d: possibly missing from NEW plan"
+msgstr "ورودی %1$d، فیلد %2$s، جایگاه %3$d: احتمال جاافتادگی از برنامهٔ NEW"
 
 msgid "Entry %1$d: eligible Entry missing from NEW selection"
 msgstr "ورودی %1$d: ورودی واجدشرایط از انتخاب NEW جا افتاده است"
+
+msgid "Entry %1$d: possibly missing from NEW selection"
+msgstr "ورودی %1$d: احتمال جاافتادگی از انتخاب NEW"
 
 msgid "Entry List authorization context changed or expired"
 msgstr "زمینهٔ مجوز فهرست ورودی‌ها تغییر کرده یا منقضی شده است"
@@ -344,8 +383,14 @@ msgstr "نام فایل از %1$s (فیلد %2$d) گرفته می‌شود. مق
 msgid "Files changed since NEW selection; prepare a fresh operation"
 msgstr "فایل‌ها پس از انتخاب NEW تغییر کرده‌اند؛ عملیات تازه‌ای آماده کنید"
 
-msgid "Find Entries not yet covered by a confirmed receipt. The first batch may include existing Entries."
-msgstr "ورودی‌های فاقد تأیید دریافت را بررسی کنید؛ نوبت نخست ممکن است ورودی‌های قبلی را هم شامل شود."
+msgid "Files from specific checked Entries"
+msgstr "فایل‌های چند ورودی مشخص"
+
+msgid "Files from the most recent Entries"
+msgstr "فایل‌های آخرین ورودی‌های ثبت‌شده"
+
+msgid "Files matching the current search or filter"
+msgstr "فایل‌های مطابق جست‌وجو یا فیلتر فعلی"
 
 msgid "First select which Entries to download. Naming is configured separately and changes only filenames inside the ZIP."
 msgstr "اول مشخص کنید فایل‌های کدام ورودی‌ها را می‌خواهید. تنظیم نام فایل جداست و فقط نام داخل ZIP را تغییر می‌دهد."
@@ -367,6 +412,9 @@ msgstr "فرم در دسترس نیست"
 
 msgid "Form unavailable."
 msgstr "فرم در دسترس نیست."
+
+msgid "Form: %1$s (ID %2$d)"
+msgstr "فرم: %1$s (شناسه %2$d)"
 
 msgid "GF Bulk Rename"
 msgstr "GF Bulk Rename"
@@ -422,8 +470,17 @@ msgstr "بالاترین شناسه Entry در این فرم: %1$s؛ بالات�
 msgid "How filenames will be generated for this form"
 msgstr "روش فعلی نام‌گذاری فایل‌های این فرم"
 
+msgid "I explicitly reviewed the listed Entries with no eligible file in the plan."
+msgstr "ورودی‌های فهرست‌شده را که در برنامه فایل واجد شرایط ندارند صریحاً بازبینی کرده‌ام."
+
 msgid "I saved and checked the ZIP (or reviewed the zero-file Entries)"
 msgstr "من ZIP را ذخیره و بررسی کرده‌ام (یا ورودی‌های بدون فایل را بازبینی کرده‌ام)"
+
+msgid "I saved and checked the ZIP and explicitly reviewed the listed Entries with no eligible file in the plan."
+msgstr "من ZIP را ذخیره و بررسی کرده‌ام و ورودی‌های فهرست‌شده را که در برنامه فایل واجد شرایط ندارند صریحاً بازبینی کرده‌ام."
+
+msgid "Illustrative filename only:"
+msgstr "فقط یک نمونه نام فایل:"
 
 msgid "Inconsistent deleted-file flag and URL list"
 msgstr "پرچم حذف فایل با فهرست نشانی‌های آن سازگار نیست"
@@ -484,6 +541,9 @@ msgstr "شناسهٔ ورودی GF برای قفل آپلود نامعتبر ا�
 
 msgid "Invalid NEW operation identity"
 msgstr "شناسهٔ عملیات NEW نامعتبر است"
+
+msgid "Invalid Recent N request"
+msgstr "درخواست دانلود ورودی‌های اخیر معتبر نیست."
 
 msgid "Invalid download request"
 msgstr "درخواست دانلود نامعتبر است"
@@ -593,6 +653,9 @@ msgstr "جریان ارسال ZIP مربوط به NEW ناموفق بود"
 msgid "NEW acknowledgment status could not be determined. The server may have recorded it. Reload Entries and check NEW before confirming again; do not assume coverage is unchanged."
 msgstr "وضعیت تأیید دریافت NEW مشخص نیست؛ ممکن است در سرور ثبت شده باشد. صفحهٔ ورودی‌ها را دوباره بارگذاری کنید و پیش از تأیید مجدد وضعیت NEW را بررسی کنید؛ فرض نکنید سابقهٔ پوشش بدون تغییر مانده است."
 
+msgid "NEW cannot be narrowed with filters. If more than 500 Entries are eligible, ALL or Recent N may obtain files but cannot advance or unblock NEW."
+msgstr "فیلترها دامنه NEW را محدود نمی‌کنند. اگر بیش از ۵۰۰ ورودی واجد شرایط باشد، ALL یا Recent N می‌توانند فایل‌ها را دریافت کنند، اما سابقه NEW را تغییر نمی‌دهند و محدودیت NEW را برطرف نمی‌کنند."
+
 msgid "NEW coverage changed in another tab; prepare again"
 msgstr "سابقهٔ پوشش NEW در برگهٔ دیگری تغییر کرده است؛ دوباره آماده کنید"
 
@@ -641,6 +704,9 @@ msgstr "درخواست NEW رد شد"
 msgid "NEW requires transactional Gravity Forms Entry and field storage"
 msgstr "NEW به ذخیره‌سازی تراکنشی ورودی و فیلدهای Gravity Forms نیاز دارد"
 
+msgid "NEW tracks newly created Entries using its own receipt history, not your last download. Other download methods do not change NEW history, even when they contain the same files. The first batch may include existing Entries."
+msgstr "مبنای تشخیص ورودی‌های جدید، سابقه تأیید دریافت در خود NEW است، نه آخرین دانلود شما. دانلود به روش‌های دیگر، حتی اگر شامل همان فایل‌ها باشد، سابقه NEW را تغییر نمی‌دهد. نوبت نخست ممکن است ورودی‌های قبلی را هم شامل شود."
+
 msgid "NEW — newly created Entries"
 msgstr "NEW — ورودی‌های تازه‌ساخته‌شده"
 
@@ -649,9 +715,6 @@ msgstr "NEW: تأیید این نوبت برای %d ورودی در سابقهٔ
 
 msgid "NEW: Receipt/review for this batch was already confirmed (Entry count: %d). NEW coverage was not advanced again."
 msgstr "NEW: تأیید این نوبت برای %d ورودی پیش‌تر ثبت شده است؛ سابقهٔ پوشش NEW دوباره تغییر نکرد."
-
-msgid "NEW: check for an unconfirmed batch (the first batch may include existing Entries). Download and review; only explicit receipt confirmation moves NEW coverage."
-msgstr "NEW: ورودی‌های هنوز تأییدنشده را بررسی کنید؛ نوبت اول می‌تواند شامل ورودی‌های قبلی هم باشد. پس از دانلود و بازبینی، فقط «تأیید دریافت» جداگانه سابقهٔ NEW را جلو می‌برد."
 
 msgid "Name files in independent ZIP downloads (one form at a time)"
 msgstr "نام‌گذاری فایل‌های ZIP مستقل (تنظیم جداگانهٔ هر فرم)"
@@ -689,14 +752,17 @@ msgstr "مرز فیلتر مؤثر فهرست ورودی‌ها پشتیبانی
 msgid "Native Gravity Forms query resolver unavailable"
 msgstr "ابزار پردازش جستجوی بومی Gravity Forms در دسترس نیست"
 
+msgid "New Entries with explicit receipt confirmation"
+msgstr "ورودی‌های جدید با ثبت تأیید دریافت"
+
 msgid "No Counter Field ID is configured. Original filenames are intentional for Legacy and inherited independent ZIP downloads."
 msgstr "شناسهٔ فیلد شمارنده تنظیم نشده است. حفظ نام اصلی فایل‌ها برای Legacy و ZIP مستقلِ به‌ارث‌برندهٔ تنظیمات، عمدی است."
 
 msgid "No Entries match the current form and filters."
 msgstr "هیچ ورودی‌ای با فرم و فیلترهای فعلی مطابقت ندارد."
 
-msgid "No ZIP exists for this batch; explicitly review the file-free Entries."
-msgstr "برای این بسته ZIP وجود ندارد؛ ورودی‌های بدون فایل را صریحاً بازبینی کنید."
+msgid "No ZIP exists for this batch; explicitly review the Entries without eligible files in the plan."
+msgstr "برای این نوبت ZIP وجود ندارد؛ ورودی‌های بدون فایل واجد شرایط در برنامه را صریحاً بررسی کنید."
 
 msgid "No ZIP exists for this scope."
 msgstr "برای این محدوده فایل ZIP وجود ندارد."
@@ -704,17 +770,38 @@ msgstr "برای این محدوده فایل ZIP وجود ندارد."
 msgid "No eligible files found"
 msgstr "فایل واجد شرایطی پیدا نشد"
 
+msgid "No mismatch was observed in this bounded check; this is not proof of complete receipt."
+msgstr "در این بررسی محدود مغایرتی مشاهده نشد؛ این نتیجه اثبات دریافت کامل نیست."
+
+msgid "No validated individual discrepancy details are available."
+msgstr "جزئیات موردی معتبر برای مغایرت در دسترس نیست."
+
 msgid "Non-unique or invalid Entry in selection"
 msgstr "ورودی در انتخاب نامعتبر یا تکراری است"
 
 msgid "Not authorized"
 msgstr "مجوز دسترسی ندارید"
 
+msgid "Number of active Entries"
+msgstr "تعداد ورودی‌های فعال"
+
 msgid "Observed omissions: %d; details (up to 10): "
 msgstr "موارد جاافتادگی مشاهده‌شده: %d؛ جزئیات (حداکثر ۱۰ مورد): "
 
+msgid "Occurrence position is counted from 1; identical repeated references may not identify a unique missing file."
+msgstr "شماره جایگاه از ۱ آغاز می‌شود؛ مراجع تکراری یکسان ممکن است فایل جاافتاده یکتایی را مشخص نکنند."
+
+msgid "Only the first %1$d of %2$d reported details are shown."
+msgstr "فقط %1$d مورد نخست از %2$d مورد گزارش‌شده نمایش داده شده‌اند."
+
+msgid "Open Entry %d (new tab)"
+msgstr "باز کردن ورودی %d (زبانه جدید)"
+
 msgid "Operation no longer available"
 msgstr "عملیات دیگر در دسترس نیست"
+
+msgid "Original Bulk Download and naming"
+msgstr "دانلود اصلی Bulk Download و نام‌گذاری"
 
 msgid "Output buffer cleanup failed to make progress"
 msgstr "پاک‌سازی بافر خروجی پیشرفتی نداشت"
@@ -743,14 +830,35 @@ msgstr "قوانین فرم‌ها نیازمند بررسی‌اند"
 msgid "Position"
 msgstr "جایگاه"
 
+msgid "Possible omissions, not confirmed: %d; details (up to 10): "
+msgstr "موارد احتمالی جاافتادگی، تأییدنشده: %d؛ جزئیات (حداکثر ۱۰ مورد): "
+
 msgid "Read-only, time-bounded diagnostic; not proof of saved ZIP or receipt. ACK remains a separate explicit decision."
 msgstr "این گزارش فقط خواندنی و محدود به زمان بررسی است؛ ذخیره ZIP یا دریافت معتبر را ثابت نمی‌کند. ACK همچنان تصمیمی صریح و جداگانه است."
 
 msgid "Receiving and verifying the ZIP in this browser…"
 msgstr "در حال دریافت و راستی‌آزمایی ZIP در این مرورگر…"
 
+msgid "Recent N changed, expired or was already used. Check again before downloading."
+msgstr "نتیجهٔ بررسی تغییر کرده، منقضی شده یا قبلاً استفاده شده است. پیش از دانلود دوباره بررسی کنید."
+
+msgid "Recent N could not be checked. Check again before downloading."
+msgstr "بررسی ورودی‌های اخیر کامل نشد. پیش از دانلود دوباره بررسی کنید."
+
+msgid "Recent N exceeds available memory, time or temporary space. Try fewer Entries."
+msgstr "حافظه، زمان یا فضای موقت برای دانلود کامل ورودی‌های اخیر کافی نیست. تعداد کمتری انتخاب کنید."
+
+msgid "Recent N requires transactional Gravity Forms storage"
+msgstr "دانلود ورودی‌های اخیر به پایگاه دادهٔ تراکنشی گرویتی فرم (InnoDB) نیاز دارد."
+
+msgid "Recent N — Download files from recent Entries"
+msgstr "ورودی‌های اخیر — دانلود فایل‌ها"
+
 msgid "Referenced upload missing or unreadable"
 msgstr "فایل آپلودی مرجع وجود ندارد یا قابل خواندن نیست"
+
+msgid "Requested: %1$d. Active Entries: %2$d. Eligible files: %3$d. Entries without files: %4$d."
+msgstr "تعداد درخواستی: %1$d. ورودی‌های فعال: %2$d. فایل‌های واجد شرایط: %3$d. ورودی‌های بدون فایل: %4$d."
 
 msgid "Review naming settings for this form"
 msgstr "بازبینی تنظیمات نام‌گذاری این فرم"
@@ -794,8 +902,8 @@ msgstr "ورودی انتخاب‌شده وجود ندارد یا متعلق ب�
 msgid "Selected form unavailable"
 msgstr "فرم انتخاب‌شده در دسترس نیست"
 
-msgid "Selected, All matching, NEW and ALL use a saved rule for their form; without one, they inherit the existing Legacy defaults."
-msgstr "Selected، All matching، NEW و ALL از قانون ذخیره‌شدهٔ همان فرم استفاده می‌کنند؛ اگر قانونی نباشد، تنظیمات موجود Legacy به ارث می‌رسد."
+msgid "Selected, All matching, Recent N, NEW and ALL use a saved rule for their form; without one, they inherit the existing Legacy defaults."
+msgstr "Selected، All matching، Recent N، NEW و ALL از قانون ذخیره‌شدهٔ همان فرم استفاده می‌کنند؛ اگر قانونی نباشد، تنظیمات موجود Legacy به ارث می‌رسد."
 
 msgid "Selected: tick rows on this page; choose Download Flat ZIP with Rename from Bulk Actions, then Apply."
 msgstr "Selected: ردیف‌های همین صفحه را علامت بزنید؛ در کارهای دسته‌جمعی «دانلود ZIP بدون پوشه‌بندی با نام‌گذاری» را انتخاب کنید و «اجرا» را بزنید."
@@ -821,17 +929,35 @@ msgstr "فیلد مبدأ Single Field"
 msgid "Snapshot commit failed"
 msgstr "ثبت تراکنش تصویر وضعیت ناموفق بود"
 
+msgid "Some choices are unavailable on this page. Use the native Entry List when row selection is available."
+msgstr "برخی روش‌ها در این صفحه در دسترس نیستند. برای انتخاب ردیف‌ها از فهرست اصلی ورودی‌ها در صورت دسترس بودن استفاده کنید."
+
 msgid "Target Form"
 msgstr "فرم هدف"
 
 msgid "Temporary ZIP unavailable"
 msgstr "فایل ZIP موقت در دسترس نیست"
 
+msgid "The observed exclusions agree with the current NEW contract; they are not reported as missing files."
+msgstr "موارد کنارگذاشته‌شده مشاهده‌شده با قرارداد فعلی NEW سازگارند و به‌عنوان فایل جاافتاده گزارش نمی‌شوند."
+
+msgid "The original Bulk Download action uses global Legacy settings only. All five independent ZIP choices use this form’s effective rule. Illustrations are examples, not real Entry previews; missing counters and collisions can change the final names."
+msgstr "عملیات اصلی Bulk Download فقط از تنظیمات سراسری Legacy استفاده می‌کند. هر پنج روش ZIP مستقل از قانون مؤثر همین فرم استفاده می‌کنند. نمونه‌ها پیش‌نمایش ورودی واقعی نیستند؛ شمارنده خالی و برخورد نام‌ها می‌توانند نام نهایی را تغییر دهند."
+
+msgid "The prepared Entry identities could not be verified. Check NEW again before review."
+msgstr "شناسه ورودی‌های آماده‌شده قابل تأیید نیست. پیش از بازبینی، NEW را دوباره بررسی کنید."
+
 msgid "The saved naming fields or order are no longer valid. Reopen and save this form rule before using independent ZIP downloads."
 msgstr "فیلدهای نام‌گذاری یا ترتیب ذخیره‌شده دیگر معتبر نیستند. پیش از استفاده از ZIP مستقل، قانون این فرم را دوباره باز کنید و ذخیره کنید."
 
 msgid "This button saves only the selected form rule, not the separate Legacy settings above. Avoid personal data in filename fields."
 msgstr "این دکمه فقط قانون همین فرم را ذخیره می‌کند، نه تنظیمات جداگانهٔ Legacy در بالا. از اطلاعات شخصی در فیلدهای نام فایل استفاده نکنید."
+
+msgid "This download does not change NEW history."
+msgstr "این دانلود سابقهٔ NEW را تغییر نمی‌دهد."
+
+msgid "This list describes the download plan, not independent proof of absent uploads. Open Entries to inspect them; if anything changes, check NEW again."
+msgstr "این فهرست وضعیت برنامه دانلود را نشان می‌دهد، نه اثبات مستقل نبود فایل. ورودی‌ها را برای بررسی باز کنید؛ اگر چیزی تغییر کرد NEW را دوباره بررسی کنید."
 
 msgid "This operation has no files; confirm the zero-file review explicitly"
 msgstr "این عملیات فایل ندارد؛ بازبینی ورودی‌های بدون فایل را صریحاً تأیید کنید"
@@ -875,8 +1001,14 @@ msgstr "نشانی فایل پشتیبانی نمی‌شود"
 msgid "Untitled field"
 msgstr "فیلد بدون عنوان"
 
+msgid "Use the independent Flat ZIP action and Apply. Checked rows do not limit All matching; narrow the current filters if more than 500 Entries match."
+msgstr "عملیات ZIP مستقل را از منوی عملیات گروهی انتخاب و اجرا کنید. ردیف‌های تیک‌خورده دامنه All matching را محدود نمی‌کنند؛ اگر بیش از ۵۰۰ ورودی مطابق است فیلتر فعلی را محدودتر کنید."
+
 msgid "Use the original Bulk Download action? Choose the form and the field that already contains its counter."
 msgstr "از دانلود گروهی اصلی استفاده می‌کنید؟ فرم و فیلدی را انتخاب کنید که شمارهٔ شمارنده از قبل در آن ثبت شده است."
+
+msgid "Uses the whole form, starting with the highest Entry ID. Search, filters, pages, checked rows and NEW history do not limit this download."
+msgstr "همهٔ ورودی‌های فعال این فرم از بزرگ‌ترین شناسهٔ ورودی به پایین بررسی می‌شوند. جست‌وجو، فیلترها، صفحه‌ها، ردیف‌های علامت‌خورده و سابقهٔ NEW دامنهٔ این دانلود را محدود نمی‌کنند."
 
 msgid "Validated ZIP response unavailable"
 msgstr "پاسخ ZIP راستی‌آزمایی‌شده در دسترس نیست"
@@ -931,57 +1063,3 @@ msgstr "— انتخاب یک فیلد متنی یا عددی —"
 
 msgid "— Select a form —"
 msgstr "— انتخاب فرم —"
-
-msgid "Invalid Recent N request"
-msgstr "درخواست دانلود ورودی‌های اخیر معتبر نیست."
-
-msgid "Recent N exceeds available memory, time or temporary space. Try fewer Entries."
-msgstr "حافظه، زمان یا فضای موقت برای دانلود کامل ورودی‌های اخیر کافی نیست. تعداد کمتری انتخاب کنید."
-
-msgid "Could not verify the complete Recent N selection"
-msgstr "بررسی کامل ورودی‌های اخیر ممکن نشد."
-
-msgid "Recent N requires transactional Gravity Forms storage"
-msgstr "دانلود ورودی‌های اخیر به پایگاه دادهٔ تراکنشی گرویتی فرم (InnoDB) نیاز دارد."
-
-msgid "Recent N changed, expired or was already used. Check again before downloading."
-msgstr "نتیجهٔ بررسی تغییر کرده، منقضی شده یا قبلاً استفاده شده است. پیش از دانلود دوباره بررسی کنید."
-
-msgid "Checking Recent N Entries and files…"
-msgstr "در حال بررسی ورودی‌های اخیر و فایل‌ها…"
-
-msgid "Requested: %1$d. Active Entries: %2$d. Eligible files: %3$d. Entries without files: %4$d."
-msgstr "تعداد درخواستی: %1$d. ورودی‌های فعال: %2$d. فایل‌های واجد شرایط: %3$d. ورودی‌های بدون فایل: %4$d."
-
-msgid "Recent N could not be checked. Check again before downloading."
-msgstr "بررسی ورودی‌های اخیر کامل نشد. پیش از دانلود دوباره بررسی کنید."
-
-msgid "Download requested. Check your browser for the ZIP or an error. To download again, check Recent N first."
-msgstr "درخواست دانلود ارسال شد. نتیجهٔ دانلود یا خطا را در مرورگر بررسی کنید. برای دانلود دوباره، ورودی‌های اخیر را دوباره بررسی کنید."
-
-msgid "Recent N — Download files from recent Entries"
-msgstr "ورودی‌های اخیر — دانلود فایل‌ها"
-
-msgid "Uses the whole form, starting with the highest Entry ID. Search, filters, pages, checked rows and NEW history do not limit this download."
-msgstr "همهٔ ورودی‌های فعال این فرم از بزرگ‌ترین شناسهٔ ورودی به پایین بررسی می‌شوند. جست‌وجو، فیلترها، صفحه‌ها، ردیف‌های علامت‌خورده و سابقهٔ NEW دامنهٔ این دانلود را محدود نمی‌کنند."
-
-msgid "Number of active Entries"
-msgstr "تعداد ورودی‌های فعال"
-
-msgid "Check Recent N"
-msgstr "بررسی ورودی‌های اخیر"
-
-msgid "Confirm and download Recent N ZIP"
-msgstr "تأیید و دانلود ZIP ورودی‌های اخیر"
-
-msgid "Recent N: check the last 50, 100, 200 or 500 active Entries in this form by Entry ID. It does not change NEW coverage."
-msgstr "ورودی‌های اخیر: ۵۰، ۱۰۰، ۲۰۰ یا ۵۰۰ ورودی فعال آخر همین فرم را بر اساس شناسهٔ ورودی بررسی کنید. سابقهٔ پوشش NEW تغییر نمی‌کند."
-
-msgid "Possible omissions, not confirmed: %d; details (up to 10): "
-msgstr "موارد احتمالی جاافتادگی، تأییدنشده: %d؛ جزئیات (حداکثر ۱۰ مورد): "
-
-msgid "Entry %1$d: possibly missing from NEW selection"
-msgstr "ورودی %1$d: احتمال جاافتادگی از انتخاب NEW"
-
-msgid "Entry %1$d, field %2$s, slot %3$d: possibly missing from NEW plan"
-msgstr "ورودی %1$d، فیلد %2$s، جایگاه %3$d: احتمال جاافتادگی از برنامهٔ NEW"

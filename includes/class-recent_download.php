@@ -232,7 +232,7 @@ final class Recent_Download {
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         ?>
 <template id="gfbrc-recent-template">
-  <section id="gfbrc-recent-panel" aria-labelledby="gfbrc-recent-title">
+  <section id="gfbrc-recent-panel" aria-labelledby="gfbrc-recent-title" hidden>
     <div class="gfbrc-panel-header"><h2 id="gfbrc-recent-title"><?php esc_html_e('Recent N — Download files from recent Entries', 'gf-bulk-rename-counter'); ?></h2></div>
     <p class="gfbrc-panel-intro"><?php esc_html_e('Uses the whole form, starting with the highest Entry ID. Search, filters, pages, checked rows and NEW history do not limit this download.', 'gf-bulk-rename-counter'); ?></p>
     <div class="gfbrc-panel-actions">

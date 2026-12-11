@@ -265,7 +265,7 @@ final class All_Download {
     }
 
     public static function footer(): void {
-        if (($_GET['page'] ?? '') !== 'gf_entries' ||
+        if (!Admin_Experience::is_entry_list() ||
             !\GFCommon::current_user_can_any('gravityforms_view_entries')) { return; }
         $form = isset($_GET['id']) && is_scalar($_GET['id']) ? absint($_GET['id']) : 0;
         if (!$form || !is_array(\GFAPI::get_form($form))) { return; }
@@ -284,6 +284,7 @@ final class All_Download {
                 'empty' => __('No ZIP exists for this scope.', 'gf-bulk-rename-counter'),
                 'failed' => __('ALL failed: %s — no partial ZIP delivered.', 'gf-bulk-rename-counter'),
                 'unexpected' => __('ALL check could not be completed or verified. Check ALL again before downloading.', 'gf-bulk-rename-counter'),
+                'sent' => __('ALL download requested. Check your browser for the ZIP or an error. Check ALL again before another download.', 'gf-bulk-rename-counter'),
                 'confirm' => __('Download ALL %1$d active Entries / %2$d eligible files / %3$d Entries without files? Filters and NEW history are ignored; NEW acknowledgment does not change.', 'gf-bulk-rename-counter'),
             ],
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
@@ -297,8 +298,8 @@ final class All_Download {
 (function () {
   'use strict';
   var source = document.getElementById('gfbrc-all-config');
-  var apply = document.getElementById('doaction');
-  if (!source || !apply) return;
+  var workspace = document.getElementById('gfbrc-entries-workspace');
+  if (!source || !workspace) return;
   var cfg = JSON.parse(source.textContent);
   var panel = document.createElement('section');
   panel.id = 'gfbrc-all-panel';
@@ -321,14 +322,8 @@ final class All_Download {
       return String(args[index ? Number(index) - 1 : next++]);
     });
   }
-  var workspace = document.getElementById('gfbrc-entries-workspace');
-  if (!workspace) {
-    workspace = document.createElement('div');
-    workspace.id = 'gfbrc-entries-workspace';
-    (apply.closest('.tablenav') || apply).insertAdjacentElement('afterend', workspace);
-  }
-  // ALL precedes NEW in RTL reading order; both remain after native controls.
-  workspace.insertAdjacentElement('afterbegin', panel);
+  panel.hidden = true;
+  workspace.appendChild(panel);
   var prepare = panel.querySelector('#gfbrc-all-prepare');
   var download = panel.querySelector('#gfbrc-all-download');
   var status = panel.querySelector('#gfbrc-all-result');
@@ -385,8 +380,11 @@ final class All_Download {
     hidden('selection_mode','all_form');
     hidden('all_token',current.token);
     hidden('all_seal',current.seal);
+    // A submitted request is not a receipt. Do not retain a repeat action.
+    current=null;download.hidden=true;prepare.focus();message(cfg.text.sent);
     document.body.appendChild(form);
     form.submit();
+    form.remove();
   });
 })();
 </script>

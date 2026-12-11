@@ -18,7 +18,7 @@ async function checkDiagnosticRendering(page,cases,locale,readState){
   const before=readState();
   const diag=page.locator('#gfbrc-new-diagnostic');
   const prepare=page.locator('#gfbrc-new-prepare');
-  for(const key of ['confirmed','mixed','unknown','healthy']){
+  for(const key of ['confirmed','mixed','unknown','healthy','excluded','invalid','truncated']){
     const data=cases[key];
     assert.ok(data && typeof data==='object');
     let intercepted=0;
@@ -29,7 +29,8 @@ async function checkDiagnosticRendering(page,cases,locale,readState){
       intercepted++;
       await route.fulfill({status:200,contentType:'application/json',
         body:JSON.stringify({success:true,data:{
-          op:null,entries:0,files:0,zero_entries:0,zero:true,first:false,expires:0,
+          op:null,entries:0,files:0,zero_entries:0,zero_entry_ids:[],
+          form_id:Number(new URL(page.url()).searchParams.get('id')),zero:true,first:false,expires:0,
           diagnostic:data
         }})});
     };
@@ -41,16 +42,30 @@ async function checkDiagnosticRendering(page,cases,locale,readState){
       const text=await diag.innerText();
       assert.equal(intercepted,1);
       assert.ok(text.includes(words.notice),'diagnostic evidence boundary missing');
-      assert.equal(text.includes(words.confirmed),key==='confirmed','wrong confirmed label: '+key);
+      assert.equal(text.includes(words.confirmed),['confirmed','truncated'].includes(key),'wrong confirmed label: '+key);
       assert.equal(text.includes(words.possible),key==='mixed','wrong provisional label: '+key);
-      assert.equal(text.includes(words.unknown),['mixed','unknown'].includes(key),'wrong uncertainty notice: '+key);
+      assert.equal(text.includes(words.unknown),['mixed','unknown','invalid'].includes(key),'wrong uncertainty notice: '+key);
+      if(['unknown','invalid','healthy','excluded'].includes(key))assert.equal(await diag.locator('a').count(),0,'Invented diagnostic detail');
+      if(key==='truncated'){
+        assert.equal(await diag.locator('a').count(),10);
+        assert.ok(text.includes(fa?'فقط 10 مورد نخست از 12':'Only the first 10 of 12'));
+      }
+      const risk=await diag.getAttribute('data-risk');
+      assert.equal(risk,String(['confirmed','mixed','unknown','invalid','truncated'].includes(key)));
+      if(risk==='true')assert.ok(text.includes(fa?'حتی در صورت باقی‌ماندن مغایرت':'even if the discrepancy remains'),'Missing ACK risk consequence');
       if(['confirmed','mixed'].includes(key)){
         const item=data.discrepancies[0];
         assert.ok(item && Number.isSafeInteger(item.entry_id) && typeof item.field_id==='string');
         const details=fa?
-          'ورودی '+item.entry_id+'، فیلد '+item.field_id+'، جایگاه '+item.slot:
-          'Entry '+item.entry_id+', field '+item.field_id+', slot '+item.slot;
+          'ورودی '+item.entry_id+'، فیلد '+item.field_id+'، جایگاه '+(item.slot+1):
+          'Entry '+item.entry_id+', field '+item.field_id+', occurrence '+(item.slot+1);
         assert.ok(text.includes(details),'omission identity hidden: '+key);
+        const link=diag.locator('a').first();
+        const href=new URL(await link.getAttribute('href'));
+        assert.equal(href.origin,new URL(page.url()).origin);
+        assert.equal(href.searchParams.get('id'),new URL(page.url()).searchParams.get('id'));
+        assert.equal(href.searchParams.get('lid'),String(item.entry_id));
+        assert.equal(href.searchParams.get('view'),'entry');
         if(key==='mixed') assert.ok(text.includes(fa?'احتمال جاافتادگی':'possibly missing'),'detail promoted to definite omission');
         else assert.ok(!text.includes(fa?'احتمال جاافتادگی':'possibly missing'));
       }

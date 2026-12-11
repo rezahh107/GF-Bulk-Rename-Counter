@@ -3,6 +3,7 @@
  * The late GFAPI mutation is labelled fixture-only and proves creation-only scope.
  */
 'use strict';
+const {chooseIntent}=require('../production-candidate/intent-choice.cjs');
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
 const crypto = require('node:crypto');
 const {chromium} = require('playwright-core');
@@ -144,6 +145,7 @@ const {chromium} = require('playwright-core');
     async function open(form) {
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,
         {waitUntil:'domcontentloaded',timeout:30000});
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').waitFor({timeout:20000});
     }
     async function check(entries, files, zeros) {
@@ -225,6 +227,12 @@ const {chromium} = require('playwright-core');
     await open(spec.optional.form);
     const empty=await check(1,0,1);
     if(!empty.zero)throw Error('No-file real submit must use review-only ACK');
+    if(empty.form_id!==spec.optional.form||JSON.stringify(empty.zero_entry_ids)!==JSON.stringify([missing.id]))
+      throw Error('Real optional submission planned-zero ID mismatch');
+    const zeroList=page.locator('#gfbrc-zero-review');
+    await zeroList.locator('summary').click();
+    if(await zeroList.locator('a').count()!==1||new URL(await zeroList.locator('a').getAttribute('href')).searchParams.get('lid')!==String(missing.id))
+      throw Error('Real zero-only Entry review is not linked to the independent fixture');
     bindPrepare('optional',empty.op);
     reconcile('optional',null,'NO_OBSERVED_MISMATCH');
     runtimeCrosscheck('optional');
