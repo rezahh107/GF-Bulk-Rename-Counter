@@ -18,7 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 PARENT = '205a767f734e834bd30c5edc5f4eb1a92dd98654'
 SOURCE = 'includes/class-recent_download.php'
-SOURCE_BLOB = '87f3713a255dfb4b5ddd00319e89aab284375728'
+SOURCE_BLOB = 'aa4e70c6c3b652d0a95d5fb96ee99ef6fbe6e0d3'
 SEAM = b'        return [$ids, $plan];'
 GF_HASH = '542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b'
 
@@ -277,7 +277,7 @@ def main(trace):
     # and independently accepted Oracle pair; installed-package equality and
     # exact restoration remain mandatory below. Changed subjects need new review.
     for rel, expected_blob in {
-        'includes/class-flat_zip_download.php':'79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a',
+        'includes/class-flat_zip_download.php':'88d330e452e1306f8fadc7d0f7746fd04dab571a',
         'tests/production-candidate/recent-assert.py':'5a6d6cab9e4b01467ea03246e1209b7d83919bb4',
         'tests/production-candidate/recent-evidence.php':'4ca61e85650a11b1d464067be985ad75f860202f',
     }.items():
