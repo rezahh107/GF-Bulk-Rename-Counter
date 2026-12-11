@@ -5,7 +5,7 @@ const {chromium}=require('playwright-core');
 const {chooseIntent}=require('../production-candidate/intent-choice.cjs');
 const lab=process.env.BRC_LAB_DIR,base=process.env.BRC_BASE_URL;
 const f=JSON.parse(fs.readFileSync(path.join(lab,'entry-review-fixture.json'),'utf8'));
-const cases=[];let failed=false;
+const cases=[];let failed=false;let stage='START';
 function record(caseName,values,ok){cases.push({case:caseName,...values,passed:!!ok});if(!ok)failed=true;}
 function state(action='read'){
  return cp.execFileSync('php',[process.env.BRC_WP_CLI,'--path='+process.env.BRC_WP_PATH,'--user=bootstrap_admin','eval-file','tests/lab/scenario.php'],{env:{...process.env,BRC_REVIEW_ACTION:action},encoding:'utf8',timeout:30000}).trim();
@@ -29,7 +29,7 @@ async function inventory(page,form,expected,entries,files,label){
  const noZip=files===0?!await page.locator('#gfbrc-new-download').isVisible():await page.locator('#gfbrc-new-download').isVisible();
  // Record exact IDs (independent synthetic inventory vs server and DOM) as separate bounded fields.
  record(label,{form,expected_count:expected.length,actual_count:linkIds.length,expected_ids:expected.join('.'),
-  server_ids:Array.isArray(data?.zero_entry_ids)?data.zero_entry_ids.join('.'):'NONE',dom_ids:linkIds.join('.')||'NONE',
+  server_ids:Array.isArray(data?.zero_entry_ids)?(data.zero_entry_ids.join('.')||'NONE'):'NONE',dom_ids:linkIds.join('.')||'NONE',
   form_bound:formBound,counts,zip_control_correct:noZip},sameIds&&sameLinks&&formBound&&counts&&noZip);
  return links;
 }
@@ -57,6 +57,7 @@ async function observe(page,target,label,expected=null){
      record('SESSION_'+role.toUpperCase(),{authenticated:logged},logged);
      await page.close();
    }
+   stage='MIXED';
    const admin=await contexts.admin.newPage();
    const mixed=await inventory(admin,f.mixed,f.mixed_expected,4,2,'MIXED_EXACT_SET');
    // Actual generated link click, not URL construction alone.
@@ -69,7 +70,9 @@ async function observe(page,target,label,expected=null){
    const positive=actualText.includes(f.markers.A)&&!Object.entries(f.markers).some(([k,v])=>k!=='A'&&actualText.includes(v));
    record('GENERATED_LINK_CLICK',{target_correct:actualURL===url(f.mixed,f.a),identity_correct:positive,workspace_absent:await detail.locator('#gfbrc-entries-workspace').count()===0},positive&&actualURL===url(f.mixed,f.a)&&await detail.locator('#gfbrc-entries-workspace').count()===0);
    await detail.close();
+   stage='ZERO_ONLY';
    const zero=await inventory(admin,f.zero,f.zero_expected,2,0,'ZERO_ONLY_EXACT_SET');
+   stage='DETAIL_NAVIGATION';
    const before=state();
    await observe(admin,mixed.find(x=>new URL(x).searchParams.get('lid')===String(f.c)),'ADMIN_EXCLUDED_ENTRY','C');
    const viewer=await contexts.viewer.newPage();
@@ -90,9 +93,10 @@ async function observe(page,target,label,expected=null){
    await observe(admin,stale,'STALE_LINK_BEFORE_DELETE','D');
    const unchanged=state()===before;
    record('READ_NAVIGATION_STATE_UNCHANGED',{unchanged},unchanged);
+   stage='DELETE_CONTROL';
    state('delete');
    await observe(admin,stale,'STALE_PERMANENTLY_DELETED');
- }catch(e){record('SCENARIO_EXECUTION_ERROR',{observed:true},false);console.error('Focused scenario did not complete',e.name);}
+ }catch(e){record('SCENARIO_EXECUTION_ERROR',{observed:true,stage},false);console.error('Focused scenario did not complete',e.name);}
  finally{
    if(browser)await browser.close();
    const report={scenario:'gfbrc13-native-entry-review',scenario_source_sha256:crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),cases};
