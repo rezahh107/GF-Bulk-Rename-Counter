@@ -48,6 +48,24 @@ class Controls(unittest.TestCase):
     def write(self,members):
         with zipfile.ZipFile(self.archive,'w') as z:
             for name,data in members: z.writestr(name,data)
+    def test_browser_failure_projection_is_bounded_and_not_raw(self):
+        raw = (
+            'Error: private example response body\n'
+            '    at open (/home/runner/work/repo/repo/tests/production-candidate/new-browser.cjs:144:28)\n'
+            '    at /home/runner/work/repo/repo/tests/production-candidate/browser.cjs:395:5\n'
+            '    at /home/runner/work/repo/repo/tests/production-candidate/browser.cjs:395:5\n'
+            '    at /tmp/private.cjs:42:1\n'
+            '    at /tmp/tests/production-candidate/browser.cjs:0:1\n'
+            '    at /tmp/tests/production-candidate/browser.cjs:22:3 arbitrary raw data\n'
+        )
+        self.assertEqual(stage.browser_failure_locations(raw), [
+            {'test':'tests/production-candidate/new-browser.cjs','line':144,'column':28},
+            {'test':'tests/production-candidate/browser.cjs','line':395,'column':5},
+        ])
+        many = '\n'.join(f'    at /tmp/tests/production-candidate/browser.cjs:{i}:1' for i in range(1,30))
+        self.assertEqual(len(stage.browser_failure_locations(many)),12)
+        self.assertEqual(stage.browser_failure_locations('Error: no safe frame'),[])
+
     def test_positive_discriminator(self):
         result = m.reconcile([self.plan]*3,self.ids,self.exp,self.b,self.archive)
         self.assertEqual((result['full_count'],result['bad_count'],result['missing'][0]),(2,1,'b.txt'))

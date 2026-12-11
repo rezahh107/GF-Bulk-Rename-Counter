@@ -525,6 +525,32 @@ def provider_identity():
     return identity
 
 
+def browser_failure_locations(raw):
+    """Optional diagnostic: fixed test identifiers and stack coordinates only."""
+    paths = (
+        'tests/production-candidate/browser.cjs',
+        'tests/production-candidate/intent-choice.cjs',
+        'tests/production-candidate/new-browser.cjs',
+        'tests/production-candidate/diagnostic-render-controls.cjs',
+        'tests/qualification/new-form-upload-browser.cjs',
+    )
+    # Accept only ordinary Node stack frames for these checked-in tests.
+    # Never copy messages, paths, URLs, captured DOM, response bodies or values.
+    pattern = re.compile(r'^\s+at (?:[^\r\n()]{1,160} \()?'
+                         r'(?:/[^ \r\n():]{1,512}/)?(' +
+                         '|'.join(re.escape(name) for name in paths) +
+                         r'):([1-9][0-9]{0,5}):([1-9][0-9]{0,4})\)?$')
+    locations = []
+    for line in raw.splitlines():
+        match = pattern.fullmatch(line)
+        if match:
+            row = {'test': match[1], 'line': int(match[2]), 'column': int(match[3])}
+            if row not in locations:
+                locations.append(row)
+                if len(locations) == 12:
+                    break
+    return locations
+
 def execution_report(identity, outcomes):
     require(type(outcomes) is dict and set(outcomes)==set(STEP_IDS),'MISSING_PROVIDER_STEP_OUTCOMES')
     require(all(v in ('success','failure','skipped','cancelled','') for v in outcomes.values()),'INVALID_PROVIDER_STEP_OUTCOME')
@@ -837,6 +863,14 @@ def stage_evidence(identity,outcomes):
                     digest(p); match=re.fullmatch(r'([1-9][0-9]{0,5}) ([1-9][0-9]{0,2})\n',p.read_text())
                     if match and int(match[2])<=255:execution['failure_locations'][step]={'line':int(match[1]),'exit':int(match[2])}
                 except Exception: pass
+        if outcomes.get('independent_zip') == 'failure':
+            p=mainlab/'private-step-logs'/'independent_zip.log'
+            try:
+                digest(p)
+                execution['browser_failure_locations']=browser_failure_locations(p.read_text(errors='replace'))
+            except Exception:
+                # Diagnostic absence does not alter the failing provider outcome.
+                execution['browser_failure_locations']=[]
         q=OUT/'execution.json';q.write_text(json.dumps(execution,sort_keys=True,indent=2)+'\n')
         registry['files'].append({'file':q.name,'original':None,'projected':digest(q)})
         if execution['failed_or_unexecuted']:
