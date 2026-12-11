@@ -753,6 +753,9 @@ final class New_Download {
                 'title' => __('NEW — newly created Entries', 'gf-bulk-rename-counter'),
                 'check' => __('Check NEW', 'gf-bulk-rename-counter'),
                 'intro' => __('NEW tracks newly created Entries using its own receipt history, not your last download. Other download methods do not change NEW history, even when they contain the same files. The first batch may include existing Entries.', 'gf-bulk-rename-counter'),
+                'creation_only' => __('Edits or uploads to previously observed Entries do not make those Entries new.', 'gf-bulk-rename-counter'),
+                'initial_empty' => __('No eligible Entries in this initial batch. No ZIP exists. Explicit confirmation records the initial observed baseline.', 'gf-bulk-rename-counter'),
+                'initial_empty_review' => __('I reviewed this empty initial batch and understand that confirmation records the initial baseline.', 'gf-bulk-rename-counter'),
                 'limit' => __('NEW cannot be narrowed with filters. If more than 500 Entries are eligible, ALL or Recent N may obtain files but cannot advance or unblock NEW.', 'gf-bulk-rename-counter'),
                 'zero_title' => __('Entries in this batch with no eligible file in the download plan (%d)', 'gf-bulk-rename-counter'),
                 'zero_gap' => __('The prepared Entry identities could not be verified. Check NEW again before review.', 'gf-bulk-rename-counter'),
@@ -836,7 +839,7 @@ final class New_Download {
     '<button type="button" class="button" id="gfbrc-new-ack" hidden></button></div>';
   panel.querySelector('#gfbrc-new-title').textContent = cfg.text.title;
   panel.querySelector('#gfbrc-new-prepare').textContent = cfg.text.check;
-  panel.querySelector('#gfbrc-new-intro').textContent = cfg.text.intro;
+  panel.querySelector('#gfbrc-new-intro').textContent = cfg.text.intro+' '+cfg.text.creation_only;
   panel.querySelector('#gfbrc-new-limit').textContent = cfg.text.limit;
   // The complete Owner-approved irreversible receipt warning stays visible.
   panel.querySelector('#gfbrc-new-guide').textContent = cfg.text.guide;
@@ -865,7 +868,7 @@ final class New_Download {
       zeroReview = panel.querySelector('#gfbrc-zero-review');
   var operation = null, checksum = '', zero = false, downloaded = false, busy = false;
   var reloadRequired = false;
-  var zeroEntries = 0;
+  var zeroEntries = 0, entryCount = 0;
   function status(s) { message.textContent = s; }
   function entryLink(id) {
     // IDs come from the current authorized prepare response. Native GF owns
@@ -959,6 +962,8 @@ final class New_Download {
     return data&&data.form_id===cfg.form&&countValue(data.entries)&&data.entries<=500&&countValue(data.files)&&
       countValue(data.zero_entries)&&data.zero_entries<=data.entries&&typeof data.zero==='boolean'&&
       data.zero===(data.files===0)&&typeof data.first==='boolean'&&
+      data.files>=data.entries-data.zero_entries&&
+      (data.zero?data.zero_entries===data.entries:data.zero_entries<data.entries)&&
       (data.op===null?(data.entries===0&&data.files===0):typeof data.op==='string'&&/^[a-f0-9]{32}$/.test(data.op))&&
       Array.isArray(data.zero_entry_ids)&&data.zero_entry_ids.length===data.zero_entries&&
       data.zero_entry_ids.every(positiveId)&&new Set(data.zero_entry_ids).size===data.zero_entries;
@@ -970,7 +975,7 @@ final class New_Download {
     return error;
   }
   function retireActions() {
-    operation = null; checksum = ''; zero = false; zeroEntries = 0; downloaded = false;
+    operation = null; checksum = ''; zero = false; zeroEntries = 0; entryCount = 0; downloaded = false;
     download.hidden = true; ack.hidden = true; reviewWrap.hidden = true; review.checked = false;
   }
   function reset() {
@@ -1032,14 +1037,20 @@ final class New_Download {
       var data = await api('prepare');
       if (!validPrepare(data)) { renderDiagnostic(null); throw applicationError(cfg.text.zero_gap); }
       renderDiagnostic(data.diagnostic);
-      operation = data.op; zero = data.zero; zeroEntries = data.zero_entries;
+      operation = data.op; zero = data.zero; zeroEntries = data.zero_entries; entryCount = data.entries;
       renderZeroReview(data.zero_entry_ids);
       status(tr('summary', data.entries, data.files, data.zero_entries)+
         (data.first?cfg.text.first:'')+(zero?cfg.text.nozip:''));
       if (!data.op) {
         status(cfg.text.empty);
       } else if (!zero) download.hidden = false;
-      else {downloaded = true; reviewWrap.hidden = false; ack.hidden = false;}
+      else {
+        if (data.first && entryCount===0) {
+          status(cfg.text.initial_empty);
+          panel.querySelector('#gfbrc-new-review-text').textContent=cfg.text.initial_empty_review;
+        }
+        downloaded = true; reviewWrap.hidden = false; ack.hidden = false;
+      }
     });
   });
   download.addEventListener('click', function () {
@@ -1073,7 +1084,7 @@ final class New_Download {
         operation:operation, confirmed:'yes', zero_reviewed:zero?'yes':'no', sha256:checksum
       });
       // Server result identifiers are protocol values, never operator copy.
-      if (!result || !Number.isSafeInteger(result.covered) || result.covered < 0 ||
+      if (!result || !Number.isSafeInteger(result.covered) || result.covered !== entryCount ||
           (result.result !== 'acknowledged' && result.result !== 'duplicate')) {
         throw Error(cfg.text.invalid);
       }

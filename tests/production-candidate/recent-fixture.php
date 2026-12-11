@@ -159,6 +159,10 @@ if ($action === 'setup') {
             if (!is_array($one)) { throw new RuntimeException('Could not read trashed synthetic Entry'); }
             $data = ['active' => $active, 'trashed_status' => $one['status'] ?? null];
             break;
+        case 'main-new-state':
+            $data = ['coverage' => json_decode((string)get_option('gfbrc_new_coverage_' . $form), true),
+                'pending' => json_decode((string)get_option('gfbrc_new_pending_' . $form), true)];
+            break;
         case 'state':
             $sql = $wpdb->prepare("SELECT option_name, option_value FROM {$wpdb->options}
                 WHERE option_name LIKE %s OR option_name LIKE %s OR option_name IN (%s, %s)

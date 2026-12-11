@@ -308,6 +308,9 @@ msgstr "شناسهٔ ورودی GFAPI تکراری یا نامعتبر است"
 msgid "Duplicate planned names"
 msgstr "نام‌های برنامه‌ریزی‌شده تکراری‌اند"
 
+msgid "Edits or uploads to previously observed Entries do not make those Entries new."
+msgstr "ویرایش یا بارگذاری فایل در ورودی‌های قبلاً مشاهده‌شده، آن ورودی‌ها را جدید نمی‌کند."
+
 msgid "Effective Entry List filter criteria changed; reload the list"
 msgstr "معیارهای مؤثر فیلتر فهرست ورودی‌ها تغییر کرده‌اند؛ فهرست را بازخوانی کنید"
 
@@ -472,6 +475,9 @@ msgstr "روش فعلی نام‌گذاری فایل‌های این فرم"
 
 msgid "I explicitly reviewed the listed Entries with no eligible file in the plan."
 msgstr "ورودی‌های فهرست‌شده را که در برنامه فایل واجد شرایط ندارند صریحاً بازبینی کرده‌ام."
+
+msgid "I reviewed this empty initial batch and understand that confirmation records the initial baseline."
+msgstr "این نوبت نخستِ خالی را بررسی کرده‌ام و می‌دانم که تأیید، مبنای اولیه را ثبت می‌کند."
 
 msgid "I saved and checked the ZIP (or reviewed the zero-file Entries)"
 msgstr "من ZIP را ذخیره و بررسی کرده‌ام (یا ورودی‌های بدون فایل را بازبینی کرده‌ام)"
@@ -766,6 +772,9 @@ msgstr "برای این نوبت ZIP وجود ندارد؛ ورودی‌های �
 
 msgid "No ZIP exists for this scope."
 msgstr "برای این محدوده فایل ZIP وجود ندارد."
+
+msgid "No eligible Entries in this initial batch. No ZIP exists. Explicit confirmation records the initial observed baseline."
+msgstr "در این نوبت نخست ورودی واجد شرایطی وجود ندارد و فایل ZIP ساخته نشده است. تأیید صریح، مبنای اولیهٔ مشاهده‌شده را ثبت می‌کند."
 
 msgid "No eligible files found"
 msgstr "فایل واجد شرایطی پیدا نشد"

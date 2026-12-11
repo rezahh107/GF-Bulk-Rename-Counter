@@ -149,6 +149,19 @@ const {chromium} = require('playwright-core');
     }
     if (failures.length) throw new Error('Zero-Entry qualification failed:\n' + failures.join('\n'));
     console.log('PASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION');
+    await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+fixture.zero,{waitUntil:'domcontentloaded'});
+    await chooseIntent(page,'new');
+    const firstWait=page.waitForResponse(r=>r.url().includes('admin-ajax.php')&&r.request().postData()?.includes('action=gfbrc_new_prepare'));
+    await page.locator('#gfbrc-new-prepare').click();
+    const first=await (await firstWait).json();
+    assert.equal(first.success,true);assert.equal(first.data.first,true);
+    assert.deepEqual([first.data.entries,first.data.files,first.data.zero_entry_ids],[0,0,[]]);
+    await page.locator('#gfbrc-new-ack').waitFor({state:'visible'});
+    assert.equal(await page.locator('#gfbrc-new-download').isVisible(),false);
+    assert.equal(await page.locator('#gfbrc-new-review').isChecked(),false);
+    await chooseIntent(page,'all');
+    assert.ok(await page.locator('#gfbrc-all-prepare').isVisible());
+    console.log('PASS_EMPTY_FORM_NEW_INITIAL_REVIEW_AND_ALL_AVAILABLE');
   } finally {
     if (probeApplied) {
       // Defensive restoration on unexpected interruptions; CI step should also restore.

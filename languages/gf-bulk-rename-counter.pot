@@ -305,6 +305,9 @@ msgstr ""
 msgid "Duplicate planned names"
 msgstr ""
 
+msgid "Edits or uploads to previously observed Entries do not make those Entries new."
+msgstr ""
+
 msgid "Effective Entry List filter criteria changed; reload the list"
 msgstr ""
 
@@ -468,6 +471,9 @@ msgid "How filenames will be generated for this form"
 msgstr ""
 
 msgid "I explicitly reviewed the listed Entries with no eligible file in the plan."
+msgstr ""
+
+msgid "I reviewed this empty initial batch and understand that confirmation records the initial baseline."
 msgstr ""
 
 msgid "I saved and checked the ZIP (or reviewed the zero-file Entries)"
@@ -762,6 +768,9 @@ msgid "No ZIP exists for this batch; explicitly review the Entries without eligi
 msgstr ""
 
 msgid "No ZIP exists for this scope."
+msgstr ""
+
+msgid "No eligible Entries in this initial batch. No ZIP exists. Explicit confirmation records the initial observed baseline."
 msgstr ""
 
 msgid "No eligible files found"

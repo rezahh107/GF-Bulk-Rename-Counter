@@ -112,6 +112,21 @@ const host = require('./recent-host-confirmation.cjs');
       _wpnonce: cfg.nonce, recent_n: String(n)});
     const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
+    // Native filtered scope does not reduce a whole-form NEW workload.
+    await open(setup.form, '&field_id=5&s=group-a&operator=is');
+    await chooseIntent(page,'new');
+    const overLimitWait=page.waitForResponse(r=>r.url()===ajax&&r.request().postData()?.includes('action=gfbrc_new_prepare'));
+    await page.locator('#gfbrc-new-prepare').click();
+    const overLimitResponse=await overLimitWait, overLimit=await overLimitResponse.json();
+    assert.equal(overLimitResponse.status(),422);assert.equal(overLimit.success,false);
+    assert.match(overLimit.data.message,/500/);assert.equal(overLimit.data.op,undefined);
+    await page.locator('#gfbrc-new-result').filter({hasText:'500'}).waitFor();
+    assert.equal(await page.locator('#gfbrc-new-download').isVisible(),false);
+    assert.equal(await page.locator('#gfbrc-new-ack').isVisible(),false);
+    const blockedState=fixture('main-new-state');assert.equal(blockedState.coverage.rev,0);
+    assert.ok(!blockedState.pending?.id,'Over-limit NEW created operation');
+    console.log('PASS_FILTERED_NEW_501_LIMIT_WITHOUT_COVERAGE_ADVANCE');
+
     // A genuine NEW download and ACK precede the small-form Recent N re-download.
     await open(setup.small);
     await chooseIntent(page,'new');

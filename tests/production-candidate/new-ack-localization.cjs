@@ -25,7 +25,7 @@ const {chromium}=require('playwright-core');
     if(!line)throw Error('GF fixture command failed: '+stdout.slice(-400));
     return JSON.parse(line.slice('GFBRC_NEW_MUTATION '.length));
   }
-  const form=mutate('setup').form;
+  const setup=mutate('setup'),form=setup.form;
   mutate('mark_old_inactive');
   if(!Number.isInteger(form)||form<1)throw Error('NEW GF form not created');
   const browser=await chromium.launch({executablePath:process.env.BRC_CHROME,headless:true,
@@ -97,7 +97,9 @@ const {chromium}=require('playwright-core');
        !configInitial.text.ack_duplicate.includes('Entry count: %d')))
       throw Error('Singular-safe English ACK count wording missing');
     const initial=await prepare();
-    if(initial.files<1||initial.entries<1)throw Error('No real initial GF file workload');
+    if(initial.files!==setup.files||initial.entries!==setup.entries||
+       initial.zero_entries!==2||JSON.stringify(initial.zero_entry_ids)!==JSON.stringify([setup.entry_ids[0],setup.entry_ids[2]]))
+      throw Error('Independent empty/deleted upload Entry set mismatch');
     await page.locator('#gfbrc-new-download').waitFor({state:'visible'});
     if(!await page.locator('#gfbrc-new-guide').isVisible()||
        await page.locator('#gfbrc-new-ack').isVisible())
