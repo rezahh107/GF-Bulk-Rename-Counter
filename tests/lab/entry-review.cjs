@@ -60,7 +60,8 @@ async function observe(page,target,label,expected=null){
    const admin=await contexts.admin.newPage();
    const mixed=await inventory(admin,f.mixed,f.mixed_expected,4,2,'MIXED_EXACT_SET');
    // Actual generated link click, not URL construction alone.
-   const link=admin.locator('#gfbrc-zero-review a').filter({hasText:String(f.a)});
+   const aUrl=mixed.find(x=>new URL(x).searchParams.get('lid')===String(f.a));
+   const link=admin.locator('#gfbrc-zero-review a[href="'+aUrl+'"]');
    const [detail]=await Promise.all([contexts.admin.waitForEvent('page'),link.click()]);
    await detail.waitForLoadState('domcontentloaded');
    const actualURL=detail.url();
@@ -85,8 +86,10 @@ async function observe(page,target,label,expected=null){
    const raw=await trash.text(),dom=await admin.evaluate(()=>document.body.innerText+'\n'+Array.from(document.querySelectorAll('input,textarea')).map(x=>x.value).join('\n'));
    const found=Object.keys(f.markers).filter(k=>dom.includes(f.markers[k])||raw.includes(f.markers[k]));
    record('TRASHED_ENTRY',{status:trash.status(),found:found.join('.')||'NONE',workspace_absent:await admin.locator('#gfbrc-entries-workspace').count()===0},(found.length===0||eq(found,['T']))&&await admin.locator('#gfbrc-entries-workspace').count()===0);
-   record('READ_NAVIGATION_STATE_UNCHANGED',{unchanged:state()===before},state()===before);
    const stale=mixed.find(x=>new URL(x).searchParams.get('lid')===String(f.deleted));
+   await observe(admin,stale,'STALE_LINK_BEFORE_DELETE','D');
+   const unchanged=state()===before;
+   record('READ_NAVIGATION_STATE_UNCHANGED',{unchanged},unchanged);
    state('delete');
    await observe(admin,stale,'STALE_PERMANENTLY_DELETED');
  }catch(e){record('SCENARIO_EXECUTION_ERROR',{observed:true},false);console.error('Focused scenario did not complete',e.name);}
