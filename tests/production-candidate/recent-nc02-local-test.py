@@ -369,8 +369,21 @@ class EvidenceBoundaryControls(unittest.TestCase):
         admission={'status':'BDFGF_CONTENT_ADMITTED','archive_sha256':'f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4',
                    'archive_bytes':56915,'contract_sha256':m.sha(contract_raw),'repack_sha256':'9'*64,'files':files}
         (r/'package-identities.txt').write_text(f"Source: {self.identity['head']}\nGF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b\nBulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip\nBulk Download ZIP sha256: {admission['archive_sha256']}\nBulk Download ZIP bytes: 56915\nBulk Download content admission: {json.dumps(admission)}\nInstalled BulkDownload.php upstream Git blob: 77df109a1ad6d74c019f37bd419d178cae64d9e5\nInstalled BulkDownload.php sha256: {files['bulk-download-for-gravity-forms/lib/Actions/BulkDownload.php']}\n")
-        (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\n')
-        (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\n')
+        (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\nPASS_FILTERED_NEW_501_LIMIT_WITHOUT_COVERAGE_ADVANCE\nPASS_COMBINED_NATIVE_NEW_RECENT_NEW_INTENT_AND_INDEPENDENT_ZIP_STATE\n')
+        (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\nPASS_EMPTY_FORM_NEW_INITIAL_REVIEW_AND_ALL_AVAILABLE\n')
+        # Synthetic staging inputs: fixed expected source labels, not producer execution.
+        logs=self.mainlab/'private-step-logs';logs.mkdir(exist_ok=True)
+        for name,calls in [('independent_zip.log',[('en_US','GF_EVALUATOR_REPLAY')]),
+                           ('settings.log',[('en_US','SYNTHETIC_REPLAY'),('fa_IR','SYNTHETIC_REPLAY')])]:
+            markers=[]
+            for locale,source in calls:
+                markers += [f'PASS_DIAGNOSTIC_RENDER_{locale}_{key} {source} {source}'
+                            for key in ('CONFIRMED','MIXED','UNKNOWN','HEALTHY')]
+                markers += [f'PASS_DIAGNOSTIC_RENDER_{locale}_{key} {source} SYNTHETIC_DERIVED'
+                            for key in ('EXCLUDED','INVALID','INVALID_DETAIL','TRUNCATED')]
+                if source=='SYNTHETIC_REPLAY':
+                    markers += [f'PASS_PREPARE_STATE_REPLAY_{locale}_{key}' for key in ('INITIAL_WITHOUT_OP','LATER_EMPTY_WITH_OP')]
+            (logs/name).write_text('\n'.join(markers)+'\n')
         (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
         self.json(self.mainlab/'local-oracle-tests/local-results.json',oracle_case_rows())
         self.json(self.mainlab/'binding-tests/a02-binding-results.json',[{'case':k,'result':'PASS'} for k in sorted(stage.BINDING_CASES)])
@@ -399,6 +412,16 @@ class EvidenceBoundaryControls(unittest.TestCase):
     def test_EB_P01_complete_with_optional_withheld(self):
         r=self.run_stage();self.assertTrue(any(x.get('classification')=='OPTIONAL_DIAGNOSTIC' and x.get('state')=='WITHHELD_SAFE' for x in r['not_published']));self.assertEqual(r['mandatory_blockers'],[])
         self.assertTrue(all(stage.digest(self.out/x['file'])==x['projected'] for x in r['files']))
+    def test_diagnostic_projection_rejects_missing_duplicate_or_wrong_origin(self):
+        _,project=stage.projection_specs(self.identity,self.identity['event_head'])['private-step-logs/independent_zip.log']
+        raw=(self.mainlab/'private-step-logs/independent_zip.log').read_text()
+        expected='PASS_DIAGNOSTIC_RENDER_en_US_CONFIRMED GF_EVALUATOR_REPLAY GF_EVALUATOR_REPLAY'
+        result=project(raw+'\nUNRELATED_PRIVATE_TEXT\n')
+        self.assertEqual(len(result),8);self.assertIs(result[expected],True)
+        self.assertNotIn('UNRELATED_PRIVATE_TEXT',result)
+        for invalid in [raw.replace(expected+'\n',''),raw+expected+'\n',
+                        raw.replace(expected,expected.replace('GF_EVALUATOR_REPLAY','SYNTHETIC_REPLAY'))]:
+            with self.assertRaisesRegex(RuntimeError,'MISSING_OR_AMBIGUOUS_CONTROL_MARKER'):project(invalid)
     def test_dependency_admission_receipt_rejects_missing_or_wrong_member(self):
         p=self.mainlab/'reports/package-identities.txt';original=p.read_text()
         prefix='Bulk Download content admission: '
