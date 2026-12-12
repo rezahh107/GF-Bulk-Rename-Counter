@@ -157,7 +157,7 @@ def nc02_witness(report, bad_receipt, good_receipt, bad_result, good_result,
     keys=['control','head','tree','run','attempt','status','evidence_class','form','source_before_sha256','source_mutated_sha256','restored_sha256','expected_sha256','source_restored','full_count','bad_count','plan_observations','bad_phase_complete','target_package_sha256','installed_file_count']
     fields_required(report,keys)
     require(report['control']=='NC02' and report['status']=='PASS' and report['evidence_class']=='AUTHENTIC_INTEGRATED','NC02_RESULT_NOT_PASS')
-    require(report.get('source_git_blob')=='87f3713a255dfb4b5ddd00319e89aab284375728' and report['source_before_sha256']==identity.get('production_recent_sha256'),'NC02_SOURCE_BLOB_MISMATCH')
+    require(report.get('source_git_blob')=='aa4e70c6c3b652d0a95d5fb96ee99ef6fbe6e0d3' and report['source_before_sha256']==identity.get('production_recent_sha256'),'NC02_SOURCE_BLOB_MISMATCH')
     require(report['source_restored'] is True and report['bad_phase_complete'] is True and report['source_before_sha256']==report['restored_sha256']!=report['source_mutated_sha256'],'NC02_RESTORATION_MISMATCH')
     require(report['expected_sha256']==fixture_meta['sha256'],'NC02_FIXTURE_MISMATCH')
     require(re.fullmatch(r'11\.4\.8(?:[-+.a-zA-Z0-9]{0,80})',report.get('db_version','')) is not None,'NC02_DB_IDENTITY_MISSING')
@@ -284,6 +284,12 @@ def marker_report(raw, markers):
         count=lines.count(marker);require(count==1,'MISSING_OR_AMBIGUOUS_CONTROL_MARKER');result[marker]=True
     return result
 
+def diagnostic_markers(locale, source):
+    supplied=('confirmed','mixed','unknown','healthy')
+    derived=('excluded','invalid','invalid_detail','truncated')
+    return [f'PASS_DIAGNOSTIC_RENDER_{locale}_{key.upper()} {source} {source if key in supplied else "SYNTHETIC_DERIVED"}'
+            for key in supplied+derived]
+
 def old_event_head(r,key,event_head):
     require(r.get(key)==event_head and HEX40.fullmatch(event_head),'LEGACY_EVENT_HEAD_MISMATCH')
 
@@ -291,7 +297,7 @@ def old_event_head(r,key,event_head):
 # Values are schema-specific; no response bodies, headers, cookie or nonce values.
 HOST_CASE='unauthenticated ZIP'
 HOST_ORIGIN='HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER'
-HOST_PREDICATES={'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a','origin':HOST_ORIGIN,'default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','observation_stage':'HOST_RESPONSE_OBSERVED','playwright_version':'1.55.0'}
+HOST_PREDICATES={'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'88d330e452e1306f8fadc7d0f7746fd04dab571a','origin':HOST_ORIGIN,'default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','observation_stage':'HOST_RESPONSE_OBSERVED','playwright_version':'1.55.0'}
 HR_MARKERS=['PASS_HR_N01_HTTP500_REJECTED','PASS_HR_N02_UNAUTHORIZED_DELIVERY_REJECTED','PASS_HR_N03_MISMATCHED_EVIDENCE_REJECTED','PASS_HR_N04_ARBITRARY_4XX_REJECTED','PASS_HR_N05_HOST_PRODUCT_DISTINCT','PASS_HR_COMPONENT_CONDITIONAL_ACTIVATION']
 HOST_ID_KEYS={'repo','event','pr','head','tree','run','attempt','case_id'}
 HOST_FILES=('host-preflight.json','host-activation.json','host-browser.json','recent-rejection-unauthenticated_ZIP.json')
@@ -463,11 +469,17 @@ def projection_specs(identity, event_head):
                 'bulk_contract_sha256':receipt['contract_sha256'],'bulk_repack_sha256':receipt['repack_sha256'],
                 'bulk_member_hashes':actual}
     add('reports/package-identities.txt','native-zip-integration.yml package acquisition',packages)
-    add('reports/recent-browser.txt','recent-browser.cjs',lambda raw:marker_report(raw,['PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER','PASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION']))
+    add('reports/recent-browser.txt','recent-browser.cjs',lambda raw:marker_report(raw,['PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER','PASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION','PASS_FILTERED_NEW_501_LIMIT_WITHOUT_COVERAGE_ADVANCE','PASS_COMBINED_NATIVE_NEW_RECENT_NEW_INTENT_AND_INDEPENDENT_ZIP_STATE']))
     def zeros(raw):
         markers=['PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')]]
-        return marker_report(raw,markers+['PASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION'])
+        return marker_report(raw,markers+['PASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION','PASS_EMPTY_FORM_NEW_INITIAL_REVIEW_AND_ALL_AVAILABLE'])
     add('reports/recent-zero-browser.txt','recent-zero-browser.cjs',zeros)
+    add('private-step-logs/independent_zip.log','new-form-upload-browser.cjs diagnostic response replay',
+        lambda raw:marker_report(raw,diagnostic_markers('en_US','GF_EVALUATOR_REPLAY')))
+    add('private-step-logs/settings.log','new-ack-localization.cjs synthetic response replays',
+        lambda raw:marker_report(raw,[marker for locale in ('en_US','fa_IR')
+            for marker in diagnostic_markers(locale,'SYNTHETIC_REPLAY')+
+            [f'PASS_PREPARE_STATE_REPLAY_{locale}_{key}' for key in ('INITIAL_WITHOUT_OP','LATER_EMPTY_WITH_OP')]]))
     def cache(raw):
         rows=[json.loads(s) for s in raw.splitlines()];require(len(rows)==3 and sorted(r['ids'] for r in rows)==[0,0,1] and len({r['form'] for r in rows})==3,'ZERO_CACHE_CONTROL_MISMATCH')
         out=[]
@@ -511,7 +523,7 @@ def provider_identity():
     event=os.environ.get('GITHUB_EVENT_NAME'); event_head=os.environ.get('GITHUB_SHA','')
     require(event in ('pull_request','workflow_dispatch') and HEX40.fullmatch(event_head) and os.environ.get('GITHUB_WORKFLOW')=='Native WordPress ZIP qualification' and os.environ.get('GITHUB_JOB')=='authentic-zip' and os.environ.get('RUNNER_OS')=='Linux' and os.environ.get('RUNNER_ARCH')=='X64','CI_PROVIDER_IDENTITY_MISMATCH')
     recent_path='includes/class-recent_download.php'
-    require(subprocess.check_output(['git','rev-parse','HEAD:'+recent_path],text=True).strip()=='87f3713a255dfb4b5ddd00319e89aab284375728','NC02_SOURCE_BLOB_MISMATCH')
+    require(subprocess.check_output(['git','rev-parse','HEAD:'+recent_path],text=True).strip()=='aa4e70c6c3b652d0a95d5fb96ee99ef6fbe6e0d3','NC02_SOURCE_BLOB_MISMATCH')
     identity['production_recent_sha256']=sha(subprocess.check_output(['git','show','HEAD:'+recent_path]))
     identity.update(repository=REPOSITORY,base=BASE,accepted_a02=ANCESTOR,event=event,event_head=event_head,workflow='Native WordPress ZIP qualification',job='authentic-zip',runner_os='Linux',runner_arch='X64')
     event_record=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
@@ -524,6 +536,32 @@ def provider_identity():
         identity['pr']=None
     return identity
 
+
+def browser_failure_locations(raw):
+    """Optional diagnostic: fixed test identifiers and stack coordinates only."""
+    paths = (
+        'tests/production-candidate/browser.cjs',
+        'tests/production-candidate/intent-choice.cjs',
+        'tests/production-candidate/new-browser.cjs',
+        'tests/production-candidate/diagnostic-render-controls.cjs',
+        'tests/qualification/new-form-upload-browser.cjs',
+    )
+    # Accept only ordinary Node stack frames for these checked-in tests.
+    # Never copy messages, paths, URLs, captured DOM, response bodies or values.
+    pattern = re.compile(r'^\s+at (?:[^\r\n()]{1,160} \()?'
+                         r'(?:/[^ \r\n():]{1,512}/)?(' +
+                         '|'.join(re.escape(name) for name in paths) +
+                         r'):([1-9][0-9]{0,5}):([1-9][0-9]{0,4})\)?$')
+    locations = []
+    for line in raw.splitlines():
+        match = pattern.fullmatch(line)
+        if match:
+            row = {'test': match[1], 'line': int(match[2]), 'column': int(match[3])}
+            if row not in locations:
+                locations.append(row)
+                if len(locations) == 12:
+                    break
+    return locations
 
 def execution_report(identity, outcomes):
     require(type(outcomes) is dict and set(outcomes)==set(STEP_IDS),'MISSING_PROVIDER_STEP_OUTCOMES')
@@ -586,7 +624,7 @@ def stage_evidence(identity,outcomes):
     def nc02(r):
         d=safe_fields(r,['control','head','tree','run','attempt','status','evidence_class','form','source_before_sha256','source_mutated_sha256','restored_sha256','expected_sha256','source_restored','full_count','bad_count','plan_observations','bad_phase_complete','target_package_sha256','installed_file_count','nc08_instrumentation_sha256'])
         if 'source_git_blob' in r:
-            require(r['source_git_blob']=='87f3713a255dfb4b5ddd00319e89aab284375728','NC02_SOURCE_BLOB_MISMATCH'); d['source_git_blob']=r['source_git_blob']
+            require(r['source_git_blob']=='aa4e70c6c3b652d0a95d5fb96ee99ef6fbe6e0d3','NC02_SOURCE_BLOB_MISMATCH'); d['source_git_blob']=r['source_git_blob']
         if 'db_version' in r:
             require(isinstance(r['db_version'],str) and re.fullmatch(r'11\.4\.8(?:[-+.a-zA-Z0-9]{0,80})',r['db_version']),'INVALID_DB_VERSION')
             d['db_version']=r['db_version']
@@ -837,6 +875,14 @@ def stage_evidence(identity,outcomes):
                     digest(p); match=re.fullmatch(r'([1-9][0-9]{0,5}) ([1-9][0-9]{0,2})\n',p.read_text())
                     if match and int(match[2])<=255:execution['failure_locations'][step]={'line':int(match[1]),'exit':int(match[2])}
                 except Exception: pass
+        if outcomes.get('independent_zip') == 'failure':
+            p=mainlab/'private-step-logs'/'independent_zip.log'
+            try:
+                digest(p)
+                execution['browser_failure_locations']=browser_failure_locations(p.read_text(errors='replace'))
+            except Exception:
+                # Diagnostic absence does not alter the failing provider outcome.
+                execution['browser_failure_locations']=[]
         q=OUT/'execution.json';q.write_text(json.dumps(execution,sort_keys=True,indent=2)+'\n')
         registry['files'].append({'file':q.name,'original':None,'projected':digest(q)})
         if execution['failed_or_unexecuted']:
@@ -845,7 +891,9 @@ def stage_evidence(identity,outcomes):
     # Retain provider step outcomes for all checks, and the named safe results
     # above for substantive legacy evidence. Never expose the raw private logs.
     for step in STEP_IDS:
-        name='private-step-logs/'+step+'.log'; p=mainlab/name; key='legacy/'+name;optional.add(key); meta=None
+        name='private-step-logs/'+step+'.log'
+        if name in specs: continue # Already projected and registered as withheld above.
+        p=mainlab/name; key='legacy/'+name;optional.add(key); meta=None
         if p.exists():
             try:meta=digest(p)
             except Exception:pass

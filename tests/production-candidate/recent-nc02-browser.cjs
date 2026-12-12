@@ -1,5 +1,6 @@
 /* Separate NC02 driver: real GF Entries preview and real Chromium receipt. */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -45,6 +46,7 @@ const observedPhase = ['bad','healthy','nc08'].includes(process.argv[2]) ? proce
       {waitUntil: 'domcontentloaded'});
     const select = page.locator('#gfbrc-recent-count');
     const download = page.locator('#gfbrc-recent-download');
+    await chooseIntent(page,'recent');
     await select.waitFor();
     const cfg = await page.locator('#gfbrc-recent-config').evaluate(el => JSON.parse(el.textContent));
     assert.equal(Number(cfg.form), expected.form);

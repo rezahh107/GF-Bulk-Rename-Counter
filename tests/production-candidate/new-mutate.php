@@ -51,10 +51,15 @@ if ($setup) {
         if (is_wp_error($id) || (int)$id < 1) { throw new RuntimeException('Isolated NEW fixture creation failed'); }
         $entry_ids[] = (int)$id;
     }
+    if (!$lifecycle && str_starts_with($scope, 'ack-')) {
+        // Independent expected zero set: one genuinely empty Entry plus one deleted upload.
+        gform_update_meta($entry_ids[2], 'bdfgf_deleted_file_urls', [$url], $form);
+        gform_update_meta($entry_ids[2], 'bdfgf_files_deleted', 1, $form);
+    }
     gfbrc_fixture_bind($fixture_path,$form);
     $report['form'] = $form;
     $report['entries'] = $lifecycle ? 1 : 154;
-    $report['files'] = $lifecycle ? 1 : 155;
+    $report['files'] = $lifecycle ? 1 : (str_starts_with($scope, 'ack-') ? 154 : 155);
     $report['entry_ids'] = $entry_ids;
     $report['fixture_user'] = get_current_user_id();
 } elseif ($action === 'mark_old_inactive') {
