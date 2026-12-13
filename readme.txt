@@ -2,7 +2,7 @@
 Tags: gravity forms, bulk download, rename files, counter
 Requires at least: 5.8
 Tested up to: 6.8
-Stable tag: 2.4.1
+Stable tag: 2.4.2
 Requires PHP: 8.0
 License: GPL-2.0-or-later
 
@@ -43,6 +43,11 @@ The original **Bulk Download for Gravity Forms** action keeps its existing `d[CO
 **Privacy:** Values selected for Single Field / Composite naming appear in ZIP filenames. Do not choose personal or sensitive fields unless sharing those values with recipients is intended. Invalid or missing naming values stop the independent ZIP with an error.
 
 == Changelog ==
+
+= 2.4.2 =
+* Add a self-guided Entries download and naming workspace with clearer guidance for the five existing independent ZIP methods, keeping native Legacy separate.
+* Improve NEW diagnostic and Entry Review guidance, including file-free Entries, explicit receipt/ACK safety and uncertainty recovery.
+* Clarify effective naming rules and download scope without changing the existing download intents or NEW coverage contract.
 
 = 2.4.1 =
 * Release candidate; see reviewed GitHub changes for details.
