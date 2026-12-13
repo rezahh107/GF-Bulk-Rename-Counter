@@ -368,7 +368,7 @@ const {chromium} = require('playwright-core');
     await open(spec.multi.form);
     const diagnosticCases=JSON.parse(fs.readFileSync(path.join(lab,'new-diagnostic-cases.json'),'utf8'));
     await require('../production-candidate/diagnostic-render-controls.cjs').checkDiagnosticRendering(
-      page, diagnosticCases, 'en_US', ()=>JSON.stringify(probe('state').multi));
+      page, diagnosticCases, 'en_US', ()=>JSON.stringify(probe('state').multi),'GF_EVALUATOR_REPLAY');
 
   } finally {await browser.close();}
 })().catch(e=>{console.error('P0_REAL_FORM_FAILURE',e.stack||String(e));process.exit(1);});

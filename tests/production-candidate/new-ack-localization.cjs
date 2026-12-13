@@ -202,12 +202,9 @@ const {chromium}=require('playwright-core');
     const mixed={...confirmed,classification:'INCONCLUSIVE',reason:'source_or_selection_unstable'};
     const unknownOnly={...observed,classification:'INCONCLUSIVE',discrepancies:[],mismatch_count:0};
     const healthy={...unknownOnly,classification:'NO_OBSERVED_MISMATCH'};
-    const excluded={...healthy,classification:'EXPECTED_EXCLUSION',excluded_entries:1};
-    const invalid={...mixed,discrepancies:[{entry_id:-1,field_id:'2',slot:0,reason:omission[0].reason}]};
-    const truncated={...confirmed,mismatch_count:12,discrepancies:Array.from({length:10},(_,i)=>({...omission[0],entry_id:123+i}))};
     await require('./diagnostic-render-controls.cjs').checkDiagnosticRendering(
-      page,{confirmed,mixed,unknown:unknownOnly,healthy,excluded,invalid,truncated},locale,
-      ()=>JSON.stringify([mutate('read_coverage').state,mutate('read_pending').state]));
+      page,{confirmed,mixed,unknown:unknownOnly,healthy},locale,
+      ()=>JSON.stringify([mutate('read_coverage').state,mutate('read_pending').state]),'SYNTHETIC_REPLAY');
 
   } finally{await browser.close()}
 })().catch(e=>{console.error('NEW_ACK_LOCALE_FAILURE',e.stack||e);process.exit(1)});

@@ -284,6 +284,12 @@ def marker_report(raw, markers):
         count=lines.count(marker);require(count==1,'MISSING_OR_AMBIGUOUS_CONTROL_MARKER');result[marker]=True
     return result
 
+def diagnostic_markers(locale, source):
+    supplied=('confirmed','mixed','unknown','healthy')
+    derived=('excluded','invalid','invalid_detail','truncated')
+    return [f'PASS_DIAGNOSTIC_RENDER_{locale}_{key.upper()} {source} {source if key in supplied else "SYNTHETIC_DERIVED"}'
+            for key in supplied+derived]
+
 def old_event_head(r,key,event_head):
     require(r.get(key)==event_head and HEX40.fullmatch(event_head),'LEGACY_EVENT_HEAD_MISMATCH')
 
@@ -463,11 +469,17 @@ def projection_specs(identity, event_head):
                 'bulk_contract_sha256':receipt['contract_sha256'],'bulk_repack_sha256':receipt['repack_sha256'],
                 'bulk_member_hashes':actual}
     add('reports/package-identities.txt','native-zip-integration.yml package acquisition',packages)
-    add('reports/recent-browser.txt','recent-browser.cjs',lambda raw:marker_report(raw,['PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER','PASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION']))
+    add('reports/recent-browser.txt','recent-browser.cjs',lambda raw:marker_report(raw,['PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER','PASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION','PASS_FILTERED_NEW_501_LIMIT_WITHOUT_COVERAGE_ADVANCE','PASS_COMBINED_NATIVE_NEW_RECENT_NEW_INTENT_AND_INDEPENDENT_ZIP_STATE']))
     def zeros(raw):
         markers=['PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')]]
-        return marker_report(raw,markers+['PASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION'])
+        return marker_report(raw,markers+['PASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION','PASS_EMPTY_FORM_NEW_INITIAL_REVIEW_AND_ALL_AVAILABLE'])
     add('reports/recent-zero-browser.txt','recent-zero-browser.cjs',zeros)
+    add('private-step-logs/independent_zip.log','new-form-upload-browser.cjs diagnostic response replay',
+        lambda raw:marker_report(raw,diagnostic_markers('en_US','GF_EVALUATOR_REPLAY')))
+    add('private-step-logs/settings.log','new-ack-localization.cjs synthetic response replays',
+        lambda raw:marker_report(raw,[marker for locale in ('en_US','fa_IR')
+            for marker in diagnostic_markers(locale,'SYNTHETIC_REPLAY')+
+            [f'PASS_PREPARE_STATE_REPLAY_{locale}_{key}' for key in ('INITIAL_WITHOUT_OP','LATER_EMPTY_WITH_OP')]]))
     def cache(raw):
         rows=[json.loads(s) for s in raw.splitlines()];require(len(rows)==3 and sorted(r['ids'] for r in rows)==[0,0,1] and len({r['form'] for r in rows})==3,'ZERO_CACHE_CONTROL_MISMATCH')
         out=[]
@@ -879,7 +891,9 @@ def stage_evidence(identity,outcomes):
     # Retain provider step outcomes for all checks, and the named safe results
     # above for substantive legacy evidence. Never expose the raw private logs.
     for step in STEP_IDS:
-        name='private-step-logs/'+step+'.log'; p=mainlab/name; key='legacy/'+name;optional.add(key); meta=None
+        name='private-step-logs/'+step+'.log'
+        if name in specs: continue # Already projected and registered as withheld above.
+        p=mainlab/name; key='legacy/'+name;optional.add(key); meta=None
         if p.exists():
             try:meta=digest(p)
             except Exception:pass

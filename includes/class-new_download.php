@@ -964,7 +964,8 @@ final class New_Download {
       data.zero===(data.files===0)&&typeof data.first==='boolean'&&
       data.files>=data.entries-data.zero_entries&&
       (data.zero?data.zero_entries===data.entries:data.zero_entries<data.entries)&&
-      (data.op===null?(data.entries===0&&data.files===0):typeof data.op==='string'&&/^[a-f0-9]{32}$/.test(data.op))&&
+      (data.op===null?(data.first===false&&data.entries===0&&data.files===0):
+        typeof data.op==='string'&&/^[a-f0-9]{32}$/.test(data.op)&&(data.first||data.entries>0))&&
       Array.isArray(data.zero_entry_ids)&&data.zero_entry_ids.length===data.zero_entries&&
       data.zero_entry_ids.every(positiveId)&&new Set(data.zero_entry_ids).size===data.zero_entries;
   }
