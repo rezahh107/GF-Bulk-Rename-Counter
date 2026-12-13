@@ -45,7 +45,9 @@ The original **Bulk Download for Gravity Forms** action keeps its existing `d[CO
 == Changelog ==
 
 = 2.4.2 =
-* Release candidate; see reviewed GitHub changes for details.
+* Add a self-guided Entries download and naming workspace with clearer guidance for the five existing independent ZIP methods, keeping native Legacy separate.
+* Improve NEW diagnostic and Entry Review guidance, including file-free Entries, explicit receipt/ACK safety and uncertainty recovery.
+* Clarify effective naming rules and download scope without changing the existing download intents or NEW coverage contract.
 
 = 2.4.1 =
 * Release candidate; see reviewed GitHub changes for details.
