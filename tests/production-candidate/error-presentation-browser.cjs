@@ -3,6 +3,7 @@
  * actual request to the server before withholding its response.
  */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const crypto=require('node:crypto');
 const {chromium}=require('playwright-core');
@@ -35,6 +36,7 @@ const {chromium}=require('playwright-core');
     async function open(){
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,
         {waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').waitFor();
       const lang=await page.evaluate(()=>document.documentElement.lang);
       if(!lang.toLowerCase().startsWith(locale==='fa_IR'?'fa':'en'))
@@ -135,7 +137,7 @@ const {chromium}=require('playwright-core');
     checkNoState(start,'NEW valid server error');
     await captureError('new');
     console.log('PASS_REAL_'+locale+'_NEW_VALID_SERVER_ERROR',JSON.stringify(await txt('new')));
-    const arun=async()=>{await page.locator('#gfbrc-all-prepare').click();};
+    const arun=async()=>{await chooseIntent(page,'all');await page.locator('#gfbrc-all-prepare').click();};
     await intercept('gfbrc_all_prepare','abort',async()=>{
       await arun();await equals('all',acfg.text.unexpected);
     });
@@ -157,6 +159,7 @@ const {chromium}=require('playwright-core');
     console.log('PASS_REAL_'+locale+'_ALL_NETWORK_MALFORMED_AND_VALID_SERVER_ERROR',
       JSON.stringify({network:acfg.text.unexpected,server:await txt('all')}));
     // Prepare authentic batch; bad network on download must NOT manufacture ZIP/ACK.
+    await chooseIntent(page,'new');
     const prepResponse=page.waitForResponse(r=>r.url().includes('admin-ajax.php')&&
       r.request().postData()?.includes('action=gfbrc_new_prepare'));
     await page.locator('#gfbrc-new-prepare').click();
@@ -179,6 +182,15 @@ const {chromium}=require('playwright-core');
     const sha=crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
     if(received.headers()['x-gfbrc-zip-sha256']!==sha)throw Error('Downloaded ZIP hash mismatch');
     await page.locator('#gfbrc-new-result').filter({hasText:ncfg.text.zip_ok.split('%1$s')[0]}).waitFor();
+    async function assertUncertainRetired(){
+      if(await page.locator('#gfbrc-new-ack').isVisible()||
+         await page.locator('#gfbrc-new-download').isVisible()||
+         await page.locator('#gfbrc-new-review-wrap').isVisible()||
+         !await page.locator('#gfbrc-new-prepare').isDisabled()||
+         !await page.locator('#gfbrc-new-guide').isVisible())
+        throw Error('Uncertain ACK still offers old operation or hides warning');
+    }
+    const diagnosticBeforeLoss=await page.locator('#gfbrc-new-diagnostic').innerText();
     // Loss before server: no transaction, but browser must NOT claim unchanged Coverage.
     await page.locator('#gfbrc-new-review').check();
     await intercept('gfbrc_new_ack','abort',async()=>{
@@ -186,12 +198,44 @@ const {chromium}=require('playwright-core');
       await equals('new',ncfg.text.ack_uncertain);
     });
     checkNoState(start,'ACK precommit lost');
+    await assertUncertainRetired();
+    await chooseIntent(page,'recent');
+    if(!(await page.locator('#gfbrc-other-results').innerText()).includes(ncfg.text.ack_uncertain))
+      throw Error('Uncertain receipt hidden when switching intent');
+    await chooseIntent(page,'new');
+    await assertUncertainRetired();
+    if(await page.locator('#gfbrc-new-diagnostic').innerText()!==diagnosticBeforeLoss)
+      throw Error('Uncertain ACK discarded the diagnostic before recheck');
     console.log('PASS_REAL_'+locale+'_ACK_PRECOMMIT_RESPONSE_LOST',JSON.stringify({text:await txt('new'),from:start,to:mutate('read_coverage').state.rev}));
+    // Recover the precommit-loss case through a new actual check and ZIP,
+    // not a second click on the old operation. No receipt is inferred.
+    await open();
+    const recoveredWait=page.waitForResponse(r=>r.url().includes('admin-ajax.php')&&
+      r.request().postData()?.includes('action=gfbrc_new_prepare'));
+    await page.locator('#gfbrc-new-prepare').click();
+    const recovered=(await (await recoveredWait).json()).data;
+    if(!recovered?.op||recovered.op===prepared.op||recovered.entries!==prepared.entries||
+       recovered.files!==prepared.files||recovered.zero_entries!==prepared.zero_entries)
+      throw Error('Precommit loss did not recover the same unconfirmed workload via a fresh operation');
+    checkNoState(start,'ACK precommit recovery check');
+    const recoveredResponse=page.waitForResponse(r=>r.url().includes('admin-ajax.php')&&
+      r.request().postData()?.includes('action=gfbrc_new_download'));
+    const [recoveredZip]=await Promise.all([page.waitForEvent('download'),
+      page.locator('#gfbrc-new-download').click()]);
+    const recoveredFile=path.join(lab,'error-presentation-recovered-'+locale+'.zip');
+    await recoveredZip.saveAs(recoveredFile);
+    if((await recoveredResponse).headers()['x-gfbrc-zip-sha256']!==
+       crypto.createHash('sha256').update(fs.readFileSync(recoveredFile)).digest('hex'))
+      throw Error('Fresh recovery ZIP identity mismatch');
+    await page.locator('#gfbrc-new-result').filter({hasText:ncfg.text.zip_ok.split('%1$s')[0]}).waitFor();
+    checkNoState(start,'ACK precommit recovery ZIP');
+    await page.locator('#gfbrc-new-review').check();
     // Loss after genuine server COMMIT: only response is dropped.
     const committed=await intercept('gfbrc_new_ack','commit-lost',async()=>{
       await page.locator('#gfbrc-new-ack').click();
       await equals('new',ncfg.text.ack_uncertain);
     });
+    await assertUncertainRetired();
     const after=mutate('read_coverage').state.rev;
     if(committed?.success!==true||committed.data?.result!=='acknowledged'||after!==start+1)
       throw Error('Genuine postcommit ACK state not durable '+JSON.stringify({committed,start,after}));

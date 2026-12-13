@@ -1,5 +1,6 @@
 /* Real GF Entries UI, one-use Recent N previews and Chromium ZIP downloads. */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
@@ -47,6 +48,7 @@ const host = require('./recent-host-confirmation.cjs');
     async function open(form, filter = '') {
       await page.goto(base + '/wp-admin/admin.php?page=gf_entries&view=entries&id=' + form + filter,
         {waitUntil: 'domcontentloaded'});
+      await chooseIntent(page,'recent');
       await select.waitFor();
       cfg = await page.locator('#gfbrc-recent-config').evaluate(el => JSON.parse(el.textContent));
     }
@@ -110,30 +112,77 @@ const host = require('./recent-host-confirmation.cjs');
       _wpnonce: cfg.nonce, recent_n: String(n)});
     const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
+    // Native filtered scope does not reduce a whole-form NEW workload.
+    await open(setup.form, '&field_id=5&s=group-a&operator=is');
+    await chooseIntent(page,'new');
+    const overLimitWait=page.waitForResponse(r=>r.url()===ajax&&r.request().postData()?.includes('action=gfbrc_new_prepare'));
+    await page.locator('#gfbrc-new-prepare').click();
+    const overLimitResponse=await overLimitWait, overLimit=await overLimitResponse.json();
+    assert.equal(overLimitResponse.status(),422);assert.equal(overLimit.success,false);
+    assert.match(overLimit.data.message,/500/);assert.equal(overLimit.data.op,undefined);
+    await page.locator('#gfbrc-new-result').filter({hasText:'500'}).waitFor();
+    assert.equal(await page.locator('#gfbrc-new-download').isVisible(),false);
+    assert.equal(await page.locator('#gfbrc-new-ack').isVisible(),false);
+    const blockedState=fixture('main-new-state');assert.equal(blockedState.coverage.rev,0);
+    assert.ok(!blockedState.pending?.id,'Over-limit NEW created operation');
+    console.log('PASS_FILTERED_NEW_501_LIMIT_WITHOUT_COVERAGE_ADVANCE');
+
     // A genuine NEW download and ACK precede the small-form Recent N re-download.
     await open(setup.small);
-    const newCfg = await page.locator('#gfbrc-new-config').evaluate(el => JSON.parse(el.textContent));
-    async function newRequest(action, extra = {}) {
-      return page.request.post(ajax, {form: {action: 'gfbrc_new_' + action,
-        form_id: String(setup.small), _wpnonce: newCfg.nonce, ...extra}});
-    }
-    const beforeAck = await (await newRequest('prepare')).json();
-    assert.equal(beforeAck.success, true, JSON.stringify(beforeAck));
-    assert.deepEqual([beforeAck.data.entries, beforeAck.data.files], [6, 1]);
-    const operation = beforeAck.data.op;
-    const newZip = await newRequest('download', {operation});
-    assert.equal(newZip.status(), 200);
-    const digest = sha(await newZip.body());
-    assert.equal(newZip.headers()['x-gfbrc-zip-sha256'], digest);
-    const ack = await (await newRequest('ack', {operation, sha256: digest, confirmed: 'yes'})).json();
-    assert.equal(ack.success, true, JSON.stringify(ack));
-    assert.equal(ack.data.covered, 6);
-    const state = fixture('state');
-    assert.ok(state.covered && state.pending);
+    await chooseIntent(page,'new');
+    const newResponse=page.waitForResponse(r=>r.url()===ajax&&r.request().postData()?.includes('action=gfbrc_new_prepare'));
+    await page.locator('#gfbrc-new-prepare').click();
+    const beforeAck=await (await newResponse).json();
+    assert.equal(beforeAck.success,true,JSON.stringify(beforeAck));
+    assert.deepEqual([beforeAck.data.entries,beforeAck.data.files,beforeAck.data.zero_entries],[6,1,5]);
+    const expectedZeros=setup.oracle.small.filter(row=>row.occurrences.length===0).map(row=>row.id).sort((a,b)=>a-b);
+    assert.deepEqual([...beforeAck.data.zero_entry_ids].sort((a,b)=>a-b),expectedZeros);
+    await page.locator('#gfbrc-zero-review summary').click();
+    assert.deepEqual((await page.locator('#gfbrc-zero-review a').evaluateAll(nodes=>nodes.map(a=>Number(new URL(a.href).searchParams.get('lid'))))).sort((a,b)=>a-b),expectedZeros);
+    const pendingState=fixture('state');
+    const receiveNew=page.waitForResponse(r=>r.url()===ajax&&r.request().postData()?.includes('action=gfbrc_new_download'));
+    const [newDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#gfbrc-new-download').click()]);
+    const newZip=await receiveNew;
+    const savedNew=path.join(lab,'combined-new-receipt.zip');
+    await newDownload.saveAs(savedNew);
+    const digest=sha(fs.readFileSync(savedNew));
+    assert.equal(newZip.headers()['x-gfbrc-zip-sha256'],digest);
+    await page.locator('#gfbrc-new-result').filter({hasText:'SHA-256 matched'}).waitFor();
+    const expectedSource=setup.oracle.small.flatMap(row=>row.occurrences);
+    assert.equal(expectedSource.length,1);
+    execFileSync('python3',['-c',
+      'import zipfile,hashlib,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.namelist()==[sys.argv[2]]; assert hashlib.sha256(z.read(sys.argv[2])).hexdigest()==sys.argv[3]',
+      savedNew,expectedSource[0].candidate,expectedSource[0].sha256],{stdio:'inherit'});
+    assert.equal(fixture('state').covered,pendingState.covered,'Browser ZIP changed coverage before ACK');
+    // Switch intent with a verified, unconfirmed NEW operation in memory.
+    const readyState=fixture('state');
+    await chooseIntent(page,'recent');
+    assert.ok((await page.locator('#gfbrc-other-results').innerText()).includes('SHA-256 matched'));
+    assert.deepEqual(fixture('state'),readyState,'Choice changed NEW state');
+    await chooseIntent(page,'new');
+    assert.equal(await page.locator('#gfbrc-new-review').isChecked(),false);
+    assert.equal(await page.locator('#gfbrc-new-ack').isVisible(),true);
+    await page.locator('#gfbrc-new-review').check();
+    const ackResponse=page.waitForResponse(r=>r.url()===ajax&&r.request().postData()?.includes('action=gfbrc_new_ack'));
+    await page.locator('#gfbrc-new-ack').click();
+    const ack=await (await ackResponse).json();
+    assert.equal(ack.success,true,JSON.stringify(ack));assert.equal(ack.data.covered,6);
+    await page.locator('#gfbrc-new-result').filter({hasText:'Receipt/review confirmation recorded'}).waitFor();
+    const state=fixture('state');assert.ok(state.covered&&state.pending);
+    await chooseIntent(page,'recent');
     const small = await check(50, 6, 1, 5);
     const smallPost = postData(small);
     await receive('after-ack', 50, 6, 1);
     await deny(await page.request.post(adminPost, {form: smallPost}), 'same-session replay', /already used/);
+    assert.deepEqual(fixture('state'),state,'Recent download changed exact acknowledged NEW state');
+    await chooseIntent(page,'new');
+    const noneWait=page.waitForResponse(r=>r.url()===ajax&&r.request().postData()?.includes('action=gfbrc_new_prepare'));
+    await page.locator('#gfbrc-new-prepare').click();
+    const none=await (await noneWait).json();
+    assert.equal(none.success,true);assert.equal(none.data.op,null);assert.equal(none.data.entries,0);
+    await page.locator('#gfbrc-new-result').filter({hasText:'Nothing to acknowledge'}).waitFor();
+    assert.deepEqual(fixture('state'),state,'NEW → Recent → NEW changed receipt history');
+    console.log('PASS_COMBINED_NATIVE_NEW_RECENT_NEW_INTENT_AND_INDEPENDENT_ZIP_STATE');
 
     await open(setup.empty);
     await check(50, 1, 0, 1);

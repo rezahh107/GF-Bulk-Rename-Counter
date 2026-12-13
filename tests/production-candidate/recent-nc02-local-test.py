@@ -48,6 +48,24 @@ class Controls(unittest.TestCase):
     def write(self,members):
         with zipfile.ZipFile(self.archive,'w') as z:
             for name,data in members: z.writestr(name,data)
+    def test_browser_failure_projection_is_bounded_and_not_raw(self):
+        raw = (
+            'Error: private example response body\n'
+            '    at open (/home/runner/work/repo/repo/tests/production-candidate/new-browser.cjs:144:28)\n'
+            '    at /home/runner/work/repo/repo/tests/production-candidate/browser.cjs:395:5\n'
+            '    at /home/runner/work/repo/repo/tests/production-candidate/browser.cjs:395:5\n'
+            '    at /tmp/private.cjs:42:1\n'
+            '    at /tmp/tests/production-candidate/browser.cjs:0:1\n'
+            '    at /tmp/tests/production-candidate/browser.cjs:22:3 arbitrary raw data\n'
+        )
+        self.assertEqual(stage.browser_failure_locations(raw), [
+            {'test':'tests/production-candidate/new-browser.cjs','line':144,'column':28},
+            {'test':'tests/production-candidate/browser.cjs','line':395,'column':5},
+        ])
+        many = '\n'.join(f'    at /tmp/tests/production-candidate/browser.cjs:{i}:1' for i in range(1,30))
+        self.assertEqual(len(stage.browser_failure_locations(many)),12)
+        self.assertEqual(stage.browser_failure_locations('Error: no safe frame'),[])
+
     def test_positive_discriminator(self):
         result = m.reconcile([self.plan]*3,self.ids,self.exp,self.b,self.archive)
         self.assertEqual((result['full_count'],result['bad_count'],result['missing'][0]),(2,1,'b.txt'))
@@ -311,7 +329,7 @@ class EvidenceBoundaryControls(unittest.TestCase):
         def plan(rows):return [{'entry_id':r['entry_id'],'field_id':str(r['field_id']),'name':r['member_name'],'size':r['size'],'sha256':r['sha256']} for r in rows]
         plans=[{'ids':ids,'before':plan(full),'after':plan(bad)}]*3;(self.lab/'plans.jsonl').write_text(''.join(json.dumps(p)+'\n' for p in plans))
         state={'gf':{'entry_count':509,'entry_sha256':'1'*64,'oracle_sha256':'2'*64},'new_state_sha':'3'*64,'sources':{p.name:m.sha(p.read_bytes()) for p in self.root.iterdir()}}
-        report={'control':'NC02','head':self.identity['head'],'tree':self.identity['tree'],'run':self.identity['run'],'attempt':self.identity['attempt'],'status':'PASS','evidence_class':'AUTHENTIC_INTEGRATED','form':nc['main_form_id'],'source_before_sha256':self.identity['production_recent_sha256'],'source_mutated_sha256':'e'*64,'restored_sha256':self.identity['production_recent_sha256'],'source_git_blob':'87f3713a255dfb4b5ddd00319e89aab284375728','db_version':'11.4.8-MariaDB','expected_sha256':m.sha((self.lab/'recent-fixture.json').read_bytes()),'source_restored':True,'full_count':len(full),'bad_count':len(bad),'plan_observations':3,'bad_phase_complete':True,'target_package_sha256':'4'*64,'installed_file_count':15,'target':target,'normal':{'exit':1,'reason':reason},'optimized':{'exit':1,'reason':reason},'missing':list(missing),'state_before':state,'state_after':state,'bad_archive':badmeta,'bad_receipt':{'receipt_sha256':bad_hash},'healthy':good}
+        report={'control':'NC02','head':self.identity['head'],'tree':self.identity['tree'],'run':self.identity['run'],'attempt':self.identity['attempt'],'status':'PASS','evidence_class':'AUTHENTIC_INTEGRATED','form':nc['main_form_id'],'source_before_sha256':self.identity['production_recent_sha256'],'source_mutated_sha256':'e'*64,'restored_sha256':self.identity['production_recent_sha256'],'source_git_blob':'aa4e70c6c3b652d0a95d5fb96ee99ef6fbe6e0d3','db_version':'11.4.8-MariaDB','expected_sha256':m.sha((self.lab/'recent-fixture.json').read_bytes()),'source_restored':True,'full_count':len(full),'bad_count':len(bad),'plan_observations':3,'bad_phase_complete':True,'target_package_sha256':'4'*64,'installed_file_count':15,'target':target,'normal':{'exit':1,'reason':reason},'optimized':{'exit':1,'reason':reason},'missing':list(missing),'state_before':state,'state_after':state,'bad_archive':badmeta,'bad_receipt':{'receipt_sha256':bad_hash},'healthy':good}
         report['nc08_instrumentation_sha256']='d'*64
         self.json(self.lab/'reports/nc02-result.json',report)
         self.json(self.mainlab/'reports/nc02-execution.json',{'control':'NC02','producer':'nc02-phase-witness',**{k:self.identity[k] for k in ('head','tree','run','attempt')},'status':'PASS','phase':'FINAL_PRESERVATION','failures':[]})
@@ -351,8 +369,21 @@ class EvidenceBoundaryControls(unittest.TestCase):
         admission={'status':'BDFGF_CONTENT_ADMITTED','archive_sha256':'f42355c61535c9408c2668081f86e542912752b98ea1f301aa967f91c18592a4',
                    'archive_bytes':56915,'contract_sha256':m.sha(contract_raw),'repack_sha256':'9'*64,'files':files}
         (r/'package-identities.txt').write_text(f"Source: {self.identity['head']}\nGF fixture: GPP fd661f562e52b68542ea12126842709ea8916114 / 3.1.1.1 / 542f56ae0747f3661d1474996527298027db3fb8ed3e6469a6391aaabf61069b\nBulk Download distribution: https://downloads.wordpress.org/plugin/bulk-download-for-gravity-forms.4.2.0.zip\nBulk Download ZIP sha256: {admission['archive_sha256']}\nBulk Download ZIP bytes: 56915\nBulk Download content admission: {json.dumps(admission)}\nInstalled BulkDownload.php upstream Git blob: 77df109a1ad6d74c019f37bd419d178cae64d9e5\nInstalled BulkDownload.php sha256: {files['bulk-download-for-gravity-forms/lib/Actions/BulkDownload.php']}\n")
-        (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\n')
-        (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\n')
+        (r/'recent-browser.txt').write_text('PASS_RECENT_DELAYED_COMMIT_AND_BACKDATED_ID_ORDER\nPASS_RECENT_EXACT_NEW_COVERAGE_PENDING_ACK_AND_SETTINGS_NON_MUTATION\nPASS_FILTERED_NEW_501_LIMIT_WITHOUT_COVERAGE_ADVANCE\nPASS_COMBINED_NATIVE_NEW_RECENT_NEW_INTENT_AND_INDEPENDENT_ZIP_STATE\n')
+        (r/'recent-zero-browser.txt').write_text('\n'.join('PASS_RECENT_ZERO_CASE '+phase+' '+case+' '+counts for phase in ('baseline','diagnostic') for case,counts in [('A','[50,0,0,0]'),('B','[50,0,0,0]'),('D','[50,1,0,1]')])+'\nPASS_RECENT_ZERO_AUTHENTIC_BASELINE_DIAGNOSTIC_AND_RESTORATION\nPASS_EMPTY_FORM_NEW_INITIAL_REVIEW_AND_ALL_AVAILABLE\n')
+        # Synthetic staging inputs: fixed expected source labels, not producer execution.
+        logs=self.mainlab/'private-step-logs';logs.mkdir(exist_ok=True)
+        for name,calls in [('independent_zip.log',[('en_US','GF_EVALUATOR_REPLAY')]),
+                           ('settings.log',[('en_US','SYNTHETIC_REPLAY'),('fa_IR','SYNTHETIC_REPLAY')])]:
+            markers=[]
+            for locale,source in calls:
+                markers += [f'PASS_DIAGNOSTIC_RENDER_{locale}_{key} {source} {source}'
+                            for key in ('CONFIRMED','MIXED','UNKNOWN','HEALTHY')]
+                markers += [f'PASS_DIAGNOSTIC_RENDER_{locale}_{key} {source} SYNTHETIC_DERIVED'
+                            for key in ('EXCLUDED','INVALID','INVALID_DETAIL','TRUNCATED')]
+                if source=='SYNTHETIC_REPLAY':
+                    markers += [f'PASS_PREPARE_STATE_REPLAY_{locale}_{key}' for key in ('INITIAL_WITHOUT_OP','LATER_EMPTY_WITH_OP')]
+            (logs/name).write_text('\n'.join(markers)+'\n')
         (self.mainlab/'recent-zero-cache.jsonl').write_text(''.join(json.dumps({'form':i+1,'ids':v,'defined':False,'type':'undefined','items':None})+'\n' for i,v in enumerate([0,0,1])))
         self.json(self.mainlab/'local-oracle-tests/local-results.json',oracle_case_rows())
         self.json(self.mainlab/'binding-tests/a02-binding-results.json',[{'case':k,'result':'PASS'} for k in sorted(stage.BINDING_CASES)])
@@ -364,7 +395,7 @@ class EvidenceBoundaryControls(unittest.TestCase):
             self.json(r/('recent-rejection-'+re.sub(r'[^a-zA-Z0-9_-]+','_',label)+'.json'),{**ids,'repo':stage.REPOSITORY,'case_id':label,'producer':'recent-browser-http-observation','route':'/wp-admin/admin-post.php' if shape=='HTML' else '/wp-admin/admin-ajax.php','actual_status':status,'response_type':shape,'message_class':message_class,'delivery':'NO_PROTECTED_CONTENT','response_bytes':123,'response_sha256':'b'*64,'ok':True,'kind':'EXPECTED_PRODUCT_REJECTION'})
         # Synthetic component records only; not provider observations.
         hid={k:self.identity[k] for k in ('head','tree','run','attempt')};hid.update(repo=stage.REPOSITORY,event=self.identity['event'],pr=self.identity['pr'],case_id='unauthenticated ZIP')
-        obs={**hid,'phase':'preflight','producer':'installed-host-observer-and-playwright-http','request_id':'e'*32,'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'79d2e7ac2b49f04eb41fd3e1cffd4c4ea99fad2a','origin':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER','default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','response_bytes':4000,'response_sha256':'b'*64,'observation_stage':'HOST_RESPONSE_OBSERVED','chromium_version':'144.0.0.1','playwright_version':'1.55.0'}
+        obs={**hid,'phase':'preflight','producer':'installed-host-observer-and-playwright-http','request_id':'e'*32,'wordpress':'6.8.3','php':'8.2.35','action':'gfbrc_flat_zip_download','request_path':'/wp-admin/admin-post.php','method':'POST','anonymous':True,'authenticated_handler':True,'nopriv_handler':False,'host_blob':'f880c41ac26a0cb35f28c9a1362eb5109886cf5a','die_handler_blob':'ac5650ec5df3c9c17d674d18a1effdf4154ada88','product_blob':'88d330e452e1306f8fadc7d0f7746fd04dab571a','origin':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER','default_handler':True,'actual_status':400,'response_type':'HTML','response_reason':'WP_DEFAULT_EMPTY_DIE','delivery':'NO_PROTECTED_CONTENT','response_bytes':4000,'response_sha256':'b'*64,'observation_stage':'HOST_RESPONSE_OBSERVED','chromium_version':'144.0.0.1','playwright_version':'1.55.0'}
         self.json(r/'host-preflight.json',obs); pre=m.sha((r/'host-preflight.json').read_bytes())
         activation={**hid,'producer':'host-activation-gate','preflight_sha256':pre,'ok':True,'kind':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER','expected_status':400,'expected_origin':'HOST_ROUTING_REJECTION_NO_NOPRIV_HANDLER'}
         self.json(r/'host-activation.json',activation); self.json(r/'host-browser.json',{**obs,'phase':'browser','request_id':'f'*32})
@@ -381,6 +412,16 @@ class EvidenceBoundaryControls(unittest.TestCase):
     def test_EB_P01_complete_with_optional_withheld(self):
         r=self.run_stage();self.assertTrue(any(x.get('classification')=='OPTIONAL_DIAGNOSTIC' and x.get('state')=='WITHHELD_SAFE' for x in r['not_published']));self.assertEqual(r['mandatory_blockers'],[])
         self.assertTrue(all(stage.digest(self.out/x['file'])==x['projected'] for x in r['files']))
+    def test_diagnostic_projection_rejects_missing_duplicate_or_wrong_origin(self):
+        _,project=stage.projection_specs(self.identity,self.identity['event_head'])['private-step-logs/independent_zip.log']
+        raw=(self.mainlab/'private-step-logs/independent_zip.log').read_text()
+        expected='PASS_DIAGNOSTIC_RENDER_en_US_CONFIRMED GF_EVALUATOR_REPLAY GF_EVALUATOR_REPLAY'
+        result=project(raw+'\nUNRELATED_PRIVATE_TEXT\n')
+        self.assertEqual(len(result),8);self.assertIs(result[expected],True)
+        self.assertNotIn('UNRELATED_PRIVATE_TEXT',result)
+        for invalid in [raw.replace(expected+'\n',''),raw+expected+'\n',
+                        raw.replace(expected,expected.replace('GF_EVALUATOR_REPLAY','SYNTHETIC_REPLAY'))]:
+            with self.assertRaisesRegex(RuntimeError,'MISSING_OR_AMBIGUOUS_CONTROL_MARKER'):project(invalid)
     def test_dependency_admission_receipt_rejects_missing_or_wrong_member(self):
         p=self.mainlab/'reports/package-identities.txt';original=p.read_text()
         prefix='Bulk Download content admission: '

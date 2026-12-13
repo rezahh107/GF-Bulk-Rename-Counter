@@ -3,6 +3,7 @@
  * Browser saving is automated, not evidence that an actual human kept a file.
  */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
 const crypto = require('node:crypto');
 const {chromium} = require('playwright-core');
@@ -40,6 +41,7 @@ const {chromium} = require('playwright-core');
     async function open() {
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,{
         waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').waitFor({timeout:15000});
     }
     const config=async()=>page.locator('#gfbrc-new-config').evaluate(el=>JSON.parse(el.textContent));
@@ -129,6 +131,31 @@ const {chromium} = require('playwright-core');
     await open();
     const initial=await pending(154,155,1);
     if(!initial.first)throw Error('First-use baseline advanced automatically');
+    if(initial.form_id!==form||JSON.stringify(initial.zero_entry_ids)!==JSON.stringify([setup.entry_ids[0]]))
+      throw Error('Mixed planned-zero identities differ from independently created Entries');
+    const zeroDisclosure=page.locator('#gfbrc-zero-review');
+    await zeroDisclosure.locator('summary').click();
+    const zeroLink=zeroDisclosure.locator('a');
+    if(await zeroLink.count()!==1)throw Error('Mixed planned-zero review link count');
+    const nativeUrl=new URL(await zeroLink.getAttribute('href'));
+    if(nativeUrl.origin!==new URL(page.url()).origin||nativeUrl.searchParams.get('id')!==String(form)||
+       nativeUrl.searchParams.get('lid')!==String(setup.entry_ids[0])||nativeUrl.searchParams.get('view')!=='entry')
+      throw Error('Wrong native review target');
+    const [detail]=await Promise.all([context.waitForEvent('page'),zeroLink.click()]);
+    await detail.waitForURL(u=>u.searchParams.get('lid')===String(setup.entry_ids[0]),{timeout:15000});
+    await detail.waitForLoadState('domcontentloaded');
+    if(await detail.locator('#gfbrc-entries-workspace').count()||
+       !(await detail.locator('body').innerText()).includes('group-a'))
+      throw Error('Native Entry detail did not open the independently expected synthetic Entry');
+    await detail.close();
+    const noAccess=await browser.newContext();
+    try{
+      const denied=await noAccess.newPage();await denied.goto(nativeUrl.href,{waitUntil:'domcontentloaded'});
+      if(await denied.locator('#gfbrc-entries-workspace').count()||
+         (await denied.locator('body').innerText()).includes('group-a'))
+        throw Error('Anonymous native review exposed synthetic Entry detail');
+    }finally{await noAccess.close();}
+    console.log('PASS_NATIVE_PLANNED_ZERO_MIXED_REVIEW_EXACT_ID_AND_ANONYMOUS_DENIAL');
     const baseline=mutate('read_coverage').state;
     if(!baseline||baseline.rev!==0||baseline.known.length!==0)
       throw Error('NEW state advanced before human confirmation');
@@ -142,6 +169,7 @@ const {chromium} = require('playwright-core');
     // Both the coverage revision and the exact pending operation must survive.
     const afterAckCoverage=JSON.stringify(mutate('read_coverage').state);
     const afterAckPending=JSON.stringify(mutate('read_pending').state);
+    await chooseIntent(page,'all');
     const allPanel=page.locator('#gfbrc-all-prepare');
     if(await allPanel.count()!==1)throw Error('Dedicated ALL panel absent in Entries');
     const previewResponse=page.waitForResponse(r=>r.url().includes('admin-ajax.php') &&
@@ -171,6 +199,7 @@ const {chromium} = require('playwright-core');
     if(!fresh.backdated||fresh.id<=old.id||zero.id<=fresh.id)throw Error('GF chronology fixture invalid');
     await open();
     const inc=await pending(2,1,1);
+    if(JSON.stringify(inc.zero_entry_ids)!==JSON.stringify([zero.id]))throw Error('Incremental mixed planned-zero identity mismatch');
     console.log('PASS_NEW_SELECTION_AFTER_ALL_STILL_DISCOVERS_CREATIONS');
     const incZip=await receive('incremental');
     await confirm();
@@ -278,6 +307,7 @@ const {chromium} = require('playwright-core');
     try {
       await secondTab.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,
         {waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(secondTab,'new');
       await secondTab.locator('#gfbrc-new-prepare').click();
       await secondTab.locator('#gfbrc-new-result').filter({hasText:'1 Entries / 1 eligible files'}).waitFor();
       await page.locator('#gfbrc-new-review').check();

@@ -456,12 +456,13 @@ final class New_Download {
                         'reason' => 'coverage_changed_during_check'];
                 }
                 wp_send_json_success(['op' => null, 'entries' => 0, 'files' => 0,
-                    'zero_entries' => 0, 'zero' => true, 'first' => false,
+                    'zero_entries' => 0, 'zero_entry_ids' => [], 'form_id' => $form, 'zero' => true, 'first' => false,
                     'expires' => 0, 'diagnostic' => $diagnostic]);
             }
             $with_files = [];
             foreach ($plan as $item) { $with_files[(int)$item['entry_id']] = true; }
-            $zero_entries = count($new) - count($with_files);
+            $zero_ids = array_values(array_filter($new, static fn($id) => !isset($with_files[(int)$id])));
+            $zero_entries = count($zero_ids);
             $op = [
                 'v' => 2, 'id' => bin2hex(random_bytes(16)),
                 'user' => get_current_user_id(), 'form' => $form,
@@ -476,6 +477,7 @@ final class New_Download {
             wp_send_json_success([
                 'op' => $op['id'], 'entries' => count($new),
                 'files' => $op['files'], 'zero_entries' => $zero_entries,
+                'zero_entry_ids' => $zero_ids, 'form_id' => $form,
                 'zero' => $op['zero'],
                 'first' => $state['rev'] === 0,
                 'expires' => self::TTL,
@@ -741,16 +743,34 @@ final class New_Download {
     }
 
     public static function footer(): void {
-        if (($_GET['page'] ?? '') !== 'gf_entries' ||
+        if (!Admin_Experience::is_entry_list() ||
             !\GFCommon::current_user_can_any('gravityforms_view_entries')) { return; }
         $form = isset($_GET['id']) && is_scalar($_GET['id']) ? absint($_GET['id']) : 0;
-        if (!$form) { return; }
+        if (!$form || !is_array(\GFAPI::get_form($form))) { return; }
         $config = wp_json_encode([
             'form' => $form, 'nonce' => wp_create_nonce('gfbrc_new_' . $form),
             'text' => [
                 'title' => __('NEW — newly created Entries', 'gf-bulk-rename-counter'),
                 'check' => __('Check NEW', 'gf-bulk-rename-counter'),
-                'intro' => __('Find Entries not yet covered by a confirmed receipt. The first batch may include existing Entries.', 'gf-bulk-rename-counter'),
+                'intro' => __('NEW tracks newly created Entries using its own receipt history, not your last download. Other download methods do not change NEW history, even when they contain the same files. The first batch may include existing Entries.', 'gf-bulk-rename-counter'),
+                'creation_only' => __('Edits or uploads to previously observed Entries do not make those Entries new.', 'gf-bulk-rename-counter'),
+                'initial_empty' => __('No eligible Entries in this initial batch. No ZIP exists. Explicit confirmation records the initial observed baseline.', 'gf-bulk-rename-counter'),
+                'initial_empty_review' => __('I reviewed this empty initial batch and understand that confirmation records the initial baseline.', 'gf-bulk-rename-counter'),
+                'limit' => __('NEW cannot be narrowed with filters. If more than 500 Entries are eligible, ALL or Recent N may obtain files but cannot advance or unblock NEW.', 'gf-bulk-rename-counter'),
+                'zero_title' => __('Entries in this batch with no eligible file in the download plan (%d)', 'gf-bulk-rename-counter'),
+                'zero_gap' => __('The prepared Entry identities could not be verified. Check NEW again before review.', 'gf-bulk-rename-counter'),
+                'zero_hint' => __('This list describes the download plan, not independent proof of absent uploads. Open Entries to inspect them; if anything changes, check NEW again.', 'gf-bulk-rename-counter'),
+                'entry_link' => __('Open Entry %d (new tab)', 'gf-bulk-rename-counter'),
+                'zero_only_review' => __('I explicitly reviewed the listed Entries with no eligible file in the plan.', 'gf-bulk-rename-counter'),
+                'mixed_review' => __('I saved and checked the ZIP and explicitly reviewed the listed Entries with no eligible file in the plan.', 'gf-bulk-rename-counter'),
+                'diag_healthy' => __('No mismatch was observed in this bounded check; this is not proof of complete receipt.', 'gf-bulk-rename-counter'),
+                'diag_excluded' => __('The observed exclusions agree with the current NEW contract; they are not reported as missing files.', 'gf-bulk-rename-counter'),
+                'diag_confirmed' => __('A discrepancy was confirmed in this check. Review the affected Entries before confirming receipt.', 'gf-bulk-rename-counter'),
+                'diag_uncertain' => __('Completeness could not be established. Any listed discrepancies are provisional, not confirmed.', 'gf-bulk-rename-counter'),
+                'diag_risk' => __('Confirming receipt can exclude these Entries from later NEW downloads even if the discrepancy remains. Inspect and check again when appropriate; do not assume a matched ZIP resolves the discrepancy.', 'gf-bulk-rename-counter'),
+                'diag_no_details' => __('No validated individual discrepancy details are available.', 'gf-bulk-rename-counter'),
+                'diag_truncated' => __('Only the first %1$d of %2$d reported details are shown.', 'gf-bulk-rename-counter'),
+                'diag_occurrence' => __('Occurrence position is counted from 1; identical repeated references may not identify a unique missing file.', 'gf-bulk-rename-counter'),
                 'download' => __('Download verified ZIP', 'gf-bulk-rename-counter'),
                 'ack' => __('Confirm receipt and advance NEW', 'gf-bulk-rename-counter'),
                 'review' => __('I saved and checked the ZIP (or reviewed the zero-file Entries)', 'gf-bulk-rename-counter'),
@@ -764,19 +784,19 @@ final class New_Download {
                 'diag_unknown' => __('Independent identity/file check INCONCLUSIVE; no complete receipt claim can be made.', 'gf-bulk-rename-counter'),
                 'diag_discrepancies' => __('Observed omissions: %d; details (up to 10): ', 'gf-bulk-rename-counter'),
                 'diag_entry' => __('Entry %1$d: eligible Entry missing from NEW selection', 'gf-bulk-rename-counter'),
-                'diag_file' => __('Entry %1$d, field %2$s, slot %3$d: eligible file occurrence missing from NEW plan', 'gf-bulk-rename-counter'),
+                'diag_file' => __('Entry %1$d, field %2$s, occurrence %3$d: eligible file occurrence missing from NEW plan', 'gf-bulk-rename-counter'),
                 'diag_possible' => __('Possible omissions, not confirmed: %d; details (up to 10): ', 'gf-bulk-rename-counter'),
                 'diag_possible_entry' => __('Entry %1$d: possibly missing from NEW selection', 'gf-bulk-rename-counter'),
-                'diag_possible_file' => __('Entry %1$d, field %2$s, slot %3$d: possibly missing from NEW plan', 'gf-bulk-rename-counter'),
+                'diag_possible_file' => __('Entry %1$d, field %2$s, occurrence %3$d: possibly missing from NEW plan', 'gf-bulk-rename-counter'),
                 'diag_notice' => __('Read-only, time-bounded diagnostic; not proof of saved ZIP or receipt. ACK remains a separate explicit decision.', 'gf-bulk-rename-counter'),
-                'summary' => __('%1$d Entries / %2$d eligible files / %3$d Entries with no files. ', 'gf-bulk-rename-counter'),
+                'summary' => __('%1$d Entries / %2$d eligible files / %3$d Entries without an eligible file in the plan. ', 'gf-bulk-rename-counter'),
                 'first' => __('Initial batch; no automatic coverage update. ', 'gf-bulk-rename-counter'),
-                'nozip' => __('No ZIP exists for this batch; explicitly review the file-free Entries.', 'gf-bulk-rename-counter'),
+                'nozip' => __('No ZIP exists for this batch; explicitly review the Entries without eligible files in the plan.', 'gf-bulk-rename-counter'),
                 'empty' => __('0 newly created eligible Entries / 0 files. Nothing to acknowledge.', 'gf-bulk-rename-counter'),
                 'receiving' => __('Receiving and verifying the ZIP in this browser…', 'gf-bulk-rename-counter'),
                 'sha' => __('Downloaded ZIP SHA-256 mismatch', 'gf-bulk-rename-counter'),
                 'zip_ok' => __('ZIP received and SHA-256 matched in this browser. Check your locally saved ZIP%1$s, then explicitly confirm receipt.', 'gf-bulk-rename-counter'),
-                'zero_review' => __(' and review %d Entries with no files', 'gf-bulk-rename-counter'),
+                'zero_review' => __(' and review %d Entries without eligible files in the plan', 'gf-bulk-rename-counter'),
                 'ack_needed' => __('Check your saved ZIP or explicitly review the zero-file Entries first.', 'gf-bulk-rename-counter'),
                 'ack_recorded' => __('NEW: Receipt/review confirmation recorded in NEW coverage (Entry count: %d). Check NEW again for later Entries.', 'gf-bulk-rename-counter'),
                 'ack_duplicate' => __('NEW: Receipt/review for this batch was already confirmed (Entry count: %d). NEW coverage was not advanced again.', 'gf-bulk-rename-counter'),
@@ -795,8 +815,8 @@ final class New_Download {
 (function () {
   'use strict';
   var source = document.getElementById('gfbrc-new-config');
-  var apply = document.getElementById('doaction');
-  if (!source || !apply) return;
+  var workspace = document.getElementById('gfbrc-entries-workspace');
+  if (!source || !workspace) return;
   var cfg = JSON.parse(source.textContent);
   // Use the actual native Entry List admin path. WP's admin_url can contain
   // mismatched site-directory rewriting in the pinned CI installation.
@@ -808,16 +828,19 @@ final class New_Download {
   panel.innerHTML = '<div class="gfbrc-panel-header"><h2 id="gfbrc-new-title"></h2>' +
     '<button type="button" class="button" id="gfbrc-new-prepare"></button></div>' +
     '<p class="gfbrc-panel-intro" id="gfbrc-new-intro"></p>' +
+    '<p class="description" id="gfbrc-new-limit"></p>' +
     '<p class="description" id="gfbrc-new-guide"></p>' +
     '<p class="gfbrc-panel-result" id="gfbrc-new-result" role="status" aria-live="polite"></p>' +
-    '<p class="description" id="gfbrc-new-diagnostic" role="status" aria-live="polite"></p>' +
+    '<div class="description" id="gfbrc-new-diagnostic" role="status" aria-live="polite"></div>' +
+    '<details id="gfbrc-zero-review" hidden><summary></summary><p class="description"></p><ul></ul></details>' +
     '<div class="gfbrc-panel-actions"><button type="button" class="button button-primary" id="gfbrc-new-download" hidden></button>' +
     '<label id="gfbrc-new-review-wrap" hidden><input type="checkbox" id="gfbrc-new-review"> ' +
     '<span id="gfbrc-new-review-text"></span></label>' +
     '<button type="button" class="button" id="gfbrc-new-ack" hidden></button></div>';
   panel.querySelector('#gfbrc-new-title').textContent = cfg.text.title;
   panel.querySelector('#gfbrc-new-prepare').textContent = cfg.text.check;
-  panel.querySelector('#gfbrc-new-intro').textContent = cfg.text.intro;
+  panel.querySelector('#gfbrc-new-intro').textContent = cfg.text.intro+' '+cfg.text.creation_only;
+  panel.querySelector('#gfbrc-new-limit').textContent = cfg.text.limit;
   // The complete Owner-approved irreversible receipt warning stays visible.
   panel.querySelector('#gfbrc-new-guide').textContent = cfg.text.guide;
   panel.querySelector('#gfbrc-new-download').textContent = cfg.text.download;
@@ -833,13 +856,7 @@ final class New_Download {
   // of content that protrudes beyond its fixed-height bulk-action toolbar.
   // Keep NEW in normal document flow AFTER the complete toolbar so neither
   // native row links nor the toolbar overlap download/receipt controls.
-  var toolbar = apply.closest('.tablenav');
-  var workspace = document.getElementById('gfbrc-entries-workspace');
-  if (!workspace) {
-    workspace = document.createElement('div');
-    workspace.id = 'gfbrc-entries-workspace';
-    (toolbar || apply).insertAdjacentElement('afterend', workspace);
-  }
+  panel.hidden = true;
   workspace.appendChild(panel);
   var prepare = panel.querySelector('#gfbrc-new-prepare'),
       download = panel.querySelector('#gfbrc-new-download'),
@@ -847,51 +864,110 @@ final class New_Download {
       message = panel.querySelector('#gfbrc-new-result'),
       diagnostic = panel.querySelector('#gfbrc-new-diagnostic'),
       reviewWrap = panel.querySelector('#gfbrc-new-review-wrap'),
-      review = panel.querySelector('#gfbrc-new-review');
+      review = panel.querySelector('#gfbrc-new-review'),
+      zeroReview = panel.querySelector('#gfbrc-zero-review');
   var operation = null, checksum = '', zero = false, downloaded = false, busy = false;
-  var zeroEntries = 0;
+  var reloadRequired = false;
+  var zeroEntries = 0, entryCount = 0;
   function status(s) { message.textContent = s; }
+  function entryLink(id) {
+    // IDs come from the current authorized prepare response. Native GF owns
+    // Entry Detail routing and authorization; this link grants no access.
+    var link = document.createElement('a');
+    var url = new URL('admin.php', window.location.href);
+    url.search = new URLSearchParams({page:'gf_entries',view:'entry',id:String(cfg.form),lid:String(id)}).toString();
+    link.href=url.href; link.target='_blank'; link.rel='noopener noreferrer';
+    link.textContent=tr('entry_link', id);
+    return link;
+  }
+  function paragraph(parent,text) {
+    var p=document.createElement('p');p.textContent=text;parent.appendChild(p);return p;
+  }
+  function countValue(value) {return Number.isSafeInteger(value) && value>=0;}
+  function positiveId(value) {return Number.isSafeInteger(value) && value>0;}
   function renderDiagnostic(data) {
-    var labels = ['NO_OBSERVED_MISMATCH','CONFIRMED_MISMATCH',
-      'EXPECTED_EXCLUSION','INCONCLUSIVE'];
-    if (!data || labels.indexOf(data.classification) < 0 ||
-        !Number.isSafeInteger(data.eligible_entries) ||
-        !Number.isSafeInteger(data.excluded_entries)) {
-      diagnostic.textContent = cfg.text.diag_unknown; return;
-    }
-    var parts = [tr('diag_summary', data.classification, cfg.form,
-      data.eligible_entries, data.eligible_files === null ? '?' : data.eligible_files,
-      data.excluded_entries)];
-    parts.push(tr('diag_ids',
-      data.current_highest === null ? '—' : data.current_highest,
-      data.previous_covered_highest === null ? '—' : data.previous_covered_highest));
-    var uncertain = data.classification === 'INCONCLUSIVE';
-    if (uncertain) parts.push(cfg.text.diag_unknown);
-    if ((uncertain || data.classification === 'CONFIRMED_MISMATCH') &&
-        Array.isArray(data.discrepancies)) {
-      var details = data.discrepancies.slice(0, 10);
-      var valid = details.every(function (d) {
-        if (!d || !Number.isSafeInteger(d.entry_id) || d.entry_id < 1) return false;
-        if (d.reason === 'eligible_entry_missing_from_NEW_selection') return true;
-        return d.reason === 'eligible_file_occurrence_missing_from_NEW_plan' &&
-          typeof d.field_id === 'string' && /^[1-9][0-9]*$/.test(d.field_id) &&
-          Number.isSafeInteger(d.slot) && d.slot >= 0;
-      });
-      var count = data.mismatch_count;
-      if (valid && details.length && Number.isSafeInteger(count) &&
-          count >= details.length && details.length === Math.min(count, 10)) {
-        // Retained observations under global uncertainty are provisional:
-        // shared source-resolution premises or races may still affect them.
-        parts.push(tr(uncertain ? 'diag_possible' : 'diag_discrepancies', count) +
-          details.map(function (d) {
-            return d.reason === 'eligible_file_occurrence_missing_from_NEW_plan'
-              ? tr(uncertain ? 'diag_possible_file' : 'diag_file', d.entry_id, d.field_id, d.slot)
-              : tr(uncertain ? 'diag_possible_entry' : 'diag_entry', d.entry_id);
-          }).join('; '));
+    diagnostic.replaceChildren(); delete diagnostic.dataset.risk;
+    var valid = data && ['NO_OBSERVED_MISMATCH','CONFIRMED_MISMATCH','EXPECTED_EXCLUSION','INCONCLUSIVE'].includes(data.classification) &&
+      countValue(data.eligible_entries) && countValue(data.excluded_entries) &&
+      (data.eligible_files===null || countValue(data.eligible_files));
+    var classification = valid ? data.classification : 'INCONCLUSIVE';
+    var uncertain = classification==='INCONCLUSIVE';
+    var risk = uncertain || classification==='CONFIRMED_MISMATCH';
+    diagnostic.dataset.risk=String(risk);
+    var meaning=paragraph(diagnostic, cfg.text[{
+      NO_OBSERVED_MISMATCH:'diag_healthy',EXPECTED_EXCLUSION:'diag_excluded',
+      CONFIRMED_MISMATCH:'diag_confirmed',INCONCLUSIVE:'diag_uncertain'
+    }[classification]]);
+    meaning.id='gfbrc-new-diagnostic-meaning';
+    if (risk) meaning.textContent+=' '+cfg.text.diag_risk;
+    if (valid) {
+      paragraph(diagnostic,tr('diag_summary',classification,cfg.form,data.eligible_entries,
+        data.eligible_files===null?'?':data.eligible_files,data.excluded_entries));
+      if ((data.current_highest===null||positiveId(data.current_highest)) &&
+          (data.previous_covered_highest===null||positiveId(data.previous_covered_highest))) {
+        var technical=document.createElement('details'), summary=document.createElement('summary');
+        summary.textContent='Entry ID / ACK';
+        technical.appendChild(summary);
+        paragraph(technical,tr('diag_ids',data.current_highest===null?'—':data.current_highest,
+          data.previous_covered_highest===null?'—':data.previous_covered_highest));
+        diagnostic.appendChild(technical);
       }
     }
-    parts.push(cfg.text.diag_notice);
-    diagnostic.textContent = parts.join(' ');
+    if (uncertain) paragraph(diagnostic,cfg.text.diag_unknown);
+    if (risk) {
+      var details=valid&&Array.isArray(data.discrepancies)?data.discrepancies.slice(0,10):[];
+      var count=valid?data.mismatch_count:null;
+      var checked=details.length>0&&countValue(count)&&count>=details.length&&details.length===Math.min(count,10)&&
+        details.every(function(d){
+          if(!d||!positiveId(d.entry_id))return false;
+          if(d.reason==='eligible_entry_missing_from_NEW_selection')return true;
+          return d.reason==='eligible_file_occurrence_missing_from_NEW_plan' &&
+            typeof d.field_id==='string' && /^[1-9][0-9]*$/.test(d.field_id) &&
+            countValue(d.slot) && d.slot<Number.MAX_SAFE_INTEGER;
+        });
+      if(checked){
+        paragraph(diagnostic,tr(uncertain?'diag_possible':'diag_discrepancies',count));
+        var list=document.createElement('ul');
+        details.forEach(function(d){
+          var item=document.createElement('li');
+          var file=d.reason==='eligible_file_occurrence_missing_from_NEW_plan';
+          item.textContent=file?tr(uncertain?'diag_possible_file':'diag_file',d.entry_id,d.field_id,d.slot+1):
+            tr(uncertain?'diag_possible_entry':'diag_entry',d.entry_id);
+          item.append(document.createTextNode(' — '),entryLink(d.entry_id));
+          list.appendChild(item);
+        });
+        diagnostic.appendChild(list);
+        if(details.some(d=>d.reason==='eligible_file_occurrence_missing_from_NEW_plan'))paragraph(diagnostic,cfg.text.diag_occurrence);
+        if(count>details.length)paragraph(diagnostic,tr('diag_truncated',details.length,count));
+      }else paragraph(diagnostic,cfg.text.diag_no_details);
+    }
+    paragraph(diagnostic,cfg.text.diag_notice);
+  }
+  function clearZeroReview(){
+    zeroReview.hidden=true;zeroReview.open=false;zeroReview.querySelector('ul').replaceChildren();
+    panel.querySelector('#gfbrc-new-review-text').textContent=cfg.text.review;
+  }
+  function renderZeroReview(ids){
+    clearZeroReview();
+    if(!ids.length)return;
+    zeroReview.querySelector('summary').textContent=tr('zero_title',ids.length);
+    zeroReview.querySelector('p').textContent=cfg.text.zero_hint;
+    ids.forEach(function(id){
+      var li=document.createElement('li');li.appendChild(entryLink(id));zeroReview.querySelector('ul').appendChild(li);
+    });
+    zeroReview.hidden=false;
+    panel.querySelector('#gfbrc-new-review-text').textContent=zero?cfg.text.zero_only_review:cfg.text.mixed_review;
+  }
+  function validPrepare(data){
+    return data&&data.form_id===cfg.form&&countValue(data.entries)&&data.entries<=500&&countValue(data.files)&&
+      countValue(data.zero_entries)&&data.zero_entries<=data.entries&&typeof data.zero==='boolean'&&
+      data.zero===(data.files===0)&&typeof data.first==='boolean'&&
+      data.files>=data.entries-data.zero_entries&&
+      (data.zero?data.zero_entries===data.entries:data.zero_entries<data.entries)&&
+      (data.op===null?(data.first===false&&data.entries===0&&data.files===0):
+        typeof data.op==='string'&&/^[a-f0-9]{32}$/.test(data.op)&&(data.first||data.entries>0))&&
+      Array.isArray(data.zero_entry_ids)&&data.zero_entry_ids.length===data.zero_entries&&
+      data.zero_entry_ids.every(positiveId)&&new Set(data.zero_entry_ids).size===data.zero_entries;
   }
   // Only explicit application failures may supply operator-facing detail.
   function applicationError(text) {
@@ -899,10 +975,14 @@ final class New_Download {
     error.gfbMessage = text;
     return error;
   }
-  function reset() {
-    operation = null; checksum = ''; zero = false; zeroEntries = 0; downloaded = false;
+  function retireActions() {
+    operation = null; checksum = ''; zero = false; zeroEntries = 0; entryCount = 0; downloaded = false;
     download.hidden = true; ack.hidden = true; reviewWrap.hidden = true; review.checked = false;
-    diagnostic.textContent = '';
+  }
+  function reset() {
+    retireActions();
+    diagnostic.replaceChildren();delete diagnostic.dataset.risk;
+    clearZeroReview();
   }
   async function api(action, extra, binary) {
     var body = new URLSearchParams(Object.assign({
@@ -920,6 +1000,11 @@ final class New_Download {
       throw action === 'ack' ? Error(cfg.text.invalid) : applicationError(cfg.text.invalid);
     }
     if (!response.ok || payload.success === false) {
+      // An arbitrary HTTP error or malformed failure is not a confirmed ACK rejection.
+      if (action === 'ack' && !(response.status === 422 && payload.success === false &&
+          payload.data && typeof payload.data.message === 'string' && payload.data.message)) {
+        throw Error(cfg.text.invalid);
+      }
       var reason = payload.data && typeof payload.data.message === 'string'
         ? payload.data.message : cfg.text.rejected;
       throw applicationError(reason);
@@ -930,26 +1015,43 @@ final class New_Download {
     return payload.data;
   }
   async function guarded(fn, ackRequest) {
-    if (busy) return;
+    if (busy || reloadRequired) return;
     busy = true; prepare.disabled = true; download.disabled = true; ack.disabled = true;
     try { await fn(); } catch (e) {
-      status(e && typeof e.gfbMessage === 'string' ? tr('failure', e.gfbMessage) :
+      var rejected = e && typeof e.gfbMessage === 'string';
+      if (ackRequest) {
+        // Never offer a second confirmation for the previous operation after an
+        // unsuccessful ACK. An unknown response may follow a durable commit.
+        // Preserve the diagnostic and warning until a fresh validated state.
+        retireActions();
+        reloadRequired = !rejected;
+      }
+      status(rejected ? tr('failure', e.gfbMessage) :
         (ackRequest ? cfg.text.ack_uncertain : cfg.text.unexpected));
+      if (ackRequest) { message.tabIndex = -1; message.focus(); }
     }
-    finally {busy = false; prepare.disabled = false; download.disabled = false; ack.disabled = false;}
+    finally {busy = false; prepare.disabled = reloadRequired; download.disabled = false; ack.disabled = false;}
   }
   prepare.addEventListener('click', function () {
     guarded(async function () {
       reset(); status(cfg.text.checking);
       var data = await api('prepare');
+      if (!validPrepare(data)) { renderDiagnostic(null); throw applicationError(cfg.text.zero_gap); }
       renderDiagnostic(data.diagnostic);
-      operation = data.op; zero = data.zero; zeroEntries = data.zero_entries;
+      operation = data.op; zero = data.zero; zeroEntries = data.zero_entries; entryCount = data.entries;
+      renderZeroReview(data.zero_entry_ids);
       status(tr('summary', data.entries, data.files, data.zero_entries)+
         (data.first?cfg.text.first:'')+(zero?cfg.text.nozip:''));
       if (!data.op) {
         status(cfg.text.empty);
       } else if (!zero) download.hidden = false;
-      else {downloaded = true; reviewWrap.hidden = false; ack.hidden = false;}
+      else {
+        if (data.first && entryCount===0) {
+          status(cfg.text.initial_empty);
+          panel.querySelector('#gfbrc-new-review-text').textContent=cfg.text.initial_empty_review;
+        }
+        downloaded = true; reviewWrap.hidden = false; ack.hidden = false;
+      }
     });
   });
   download.addEventListener('click', function () {
@@ -983,7 +1085,7 @@ final class New_Download {
         operation:operation, confirmed:'yes', zero_reviewed:zero?'yes':'no', sha256:checksum
       });
       // Server result identifiers are protocol values, never operator copy.
-      if (!result || !Number.isSafeInteger(result.covered) || result.covered < 0 ||
+      if (!result || !Number.isSafeInteger(result.covered) || result.covered !== entryCount ||
           (result.result !== 'acknowledged' && result.result !== 'duplicate')) {
         throw Error(cfg.text.invalid);
       }

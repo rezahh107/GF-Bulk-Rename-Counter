@@ -3,6 +3,7 @@
  * an unrelated synthetic unknown response is used only for fail-closed UI testing.
  */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const crypto=require('node:crypto');
 const {chromium}=require('playwright-core');
@@ -24,7 +25,7 @@ const {chromium}=require('playwright-core');
     if(!line)throw Error('GF fixture command failed: '+stdout.slice(-400));
     return JSON.parse(line.slice('GFBRC_NEW_MUTATION '.length));
   }
-  const form=mutate('setup').form;
+  const setup=mutate('setup'),form=setup.form;
   mutate('mark_old_inactive');
   if(!Number.isInteger(form)||form<1)throw Error('NEW GF form not created');
   const browser=await chromium.launch({executablePath:process.env.BRC_CHROME,headless:true,
@@ -37,6 +38,7 @@ const {chromium}=require('playwright-core');
     async function open(){
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form,
         {waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(page,'new');
       await page.locator('#gfbrc-new-prepare').waitFor();
       const lang=await page.evaluate(()=>document.documentElement.lang);
       if(!lang.toLowerCase().startsWith(locale==='fa_IR'?'fa':'en'))
@@ -95,7 +97,9 @@ const {chromium}=require('playwright-core');
        !configInitial.text.ack_duplicate.includes('Entry count: %d')))
       throw Error('Singular-safe English ACK count wording missing');
     const initial=await prepare();
-    if(initial.files<1||initial.entries<1)throw Error('No real initial GF file workload');
+    if(initial.files!==setup.files||initial.entries!==setup.entries||
+       initial.zero_entries!==2||JSON.stringify(initial.zero_entry_ids)!==JSON.stringify([setup.entry_ids[0],setup.entry_ids[2]]))
+      throw Error('Independent empty/deleted upload Entry set mismatch');
     await page.locator('#gfbrc-new-download').waitFor({state:'visible'});
     if(!await page.locator('#gfbrc-new-guide').isVisible()||
        await page.locator('#gfbrc-new-ack').isVisible())
@@ -179,7 +183,11 @@ const {chromium}=require('playwright-core');
     await page.locator('#gfbrc-new-result').filter({hasText:configInitial.text.ack_uncertain}).waitFor();
     await page.unroute('**/admin-ajax.php',unknown);
     if(mutate('read_coverage').state.rev!==badBefore||
-       !(await page.locator('#gfbrc-new-ack').isVisible())||
+       await page.locator('#gfbrc-new-ack').isVisible()||
+       await page.locator('#gfbrc-new-download').isVisible()||
+       await page.locator('#gfbrc-new-review-wrap').isVisible()||
+       !await page.locator('#gfbrc-new-prepare').isDisabled()||
+       !(await page.locator('#gfbrc-new-guide').isVisible())||
        (await rendered()).includes(expected(configInitial.text.ack_recorded,1)))
       throw Error('Unknown protocol result displayed false success or mutated coverage');
     console.log('PASS_REAL_'+locale+'_UNKNOWN_RESULT_FAILS_CLOSED_NO_SERVER_ACK');
@@ -196,7 +204,7 @@ const {chromium}=require('playwright-core');
     const healthy={...unknownOnly,classification:'NO_OBSERVED_MISMATCH'};
     await require('./diagnostic-render-controls.cjs').checkDiagnosticRendering(
       page,{confirmed,mixed,unknown:unknownOnly,healthy},locale,
-      ()=>JSON.stringify([mutate('read_coverage').state,mutate('read_pending').state]));
+      ()=>JSON.stringify([mutate('read_coverage').state,mutate('read_pending').state]),'SYNTHETIC_REPLAY');
 
   } finally{await browser.close()}
 })().catch(e=>{console.error('NEW_ACK_LOCALE_FAILURE',e.stack||e);process.exit(1)});

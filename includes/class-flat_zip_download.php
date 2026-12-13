@@ -224,7 +224,7 @@ final class Flat_Zip_Download {
     }
 
     public static function footer(): void {
-        if (!isset($_GET['page']) || $_GET['page'] !== 'gf_entries' ||
+        if (!Admin_Experience::is_entry_list() ||
             !\GFCommon::current_user_can_any('gravityforms_view_entries')) { return; }
         $form_id = isset($_GET['id']) ? absint($_GET['id']) : 0;
         if (!$form_id) { return; }

@@ -1,5 +1,6 @@
 /* Browser interaction CI experiment: real GF list selection and ZIP attachment. */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs = require('node:fs'), path = require('node:path');
 const {chromium} = require('playwright-core');
 (async () => {
@@ -47,6 +48,7 @@ const {chromium} = require('playwright-core');
     });
     await page.goto(base + '/wp-admin/admin.php?page=gf_entries&id=' + formId,
       {waitUntil:'domcontentloaded', timeout:25000});
+    await chooseIntent(page,'selected');
     const list = page.locator('select[name="action"]');
     const options = await list.locator('option').evaluateAll(nodes => nodes.map(n=>n.value));
     if (!options.includes('gfbrc_independent_flat_zip') || !options.includes('gf_bulk_download'))
@@ -281,6 +283,7 @@ const {chromium} = require('playwright-core');
       const form = meta.cases[caseName].form_id;
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+form+urlSuffix,
         {waitUntil:'domcontentloaded',timeout:25000});
+      await chooseIntent(page,'filtered');
       const gfRows = page.locator('input[type="checkbox"][name="entry[]"]');
       const visible = await gfRows.count();
       if (visible <= 0 || visible >= count) throw Error('Native paging not active');
@@ -300,11 +303,13 @@ const {chromium} = require('playwright-core');
        if (!(await toggle.isChecked())) throw Error('Keyboard all-matching activation failed');
       if (independentlyChecked && !(await gfRows.first().isChecked()))
         throw Error('All-matching toggle unexpectedly changed native row selection');
-      await page.locator('select[name="action"]').selectOption('gfbrc_independent_flat_zip');
+      const actionSelector=caseName==='global_filtered'?'action2':'action';
+      const applySelector=caseName==='global_filtered'?'#doaction2':'#doaction';
+      await page.locator('select[name="'+actionSelector+'"]').selectOption('gfbrc_independent_flat_zip');
       const postsBefore = endpointSelections.length;
       const [downloadAll] = await Promise.all([
         page.waitForEvent('download',{timeout:35000}),
-        page.locator('#doaction').click(),
+        page.locator(applySelector).click(),
       ]);
       const fullPath=path.join(lab,'browser-'+caseName+'.zip');
       await downloadAll.saveAs(fullPath);
@@ -331,6 +336,7 @@ const {chromium} = require('playwright-core');
          if (await toggle.isChecked()) throw Error('Keyboard all-matching deactivation failed');
         if (!(await gfRows.first().isChecked()))
           throw Error('Unchecking all-matching erased an independent checked row');
+        await chooseIntent(page,'selected');
         const beforeExplicit = endpointSelections.length;
         const [explicitDownload] = await Promise.all([
           page.waitForEvent('download',{timeout:25000}),

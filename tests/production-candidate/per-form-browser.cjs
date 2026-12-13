@@ -1,5 +1,6 @@
 /* Actual Chromium settings form submission and GF flat-ZIP downloads. */
 'use strict';
+const {chooseIntent}=require('./intent-choice.cjs');
 const fs = require('node:fs'), path = require('node:path');
 const {chromium} = require('playwright-core');
 (async () => {
@@ -143,6 +144,7 @@ const {chromium} = require('playwright-core');
       const config=info[key];
       await page.goto(base+'/wp-admin/admin.php?page=gf_entries&id='+config.form_id,
         {waitUntil:'domcontentloaded'});
+      await chooseIntent(page,'selected');
       for (const id of config.entry_ids) {
         const row=page.locator('input[type="checkbox"][name="entry[]"][value="'+id+'"]');
         if (await row.count() !== 1) throw Error('Selected GF Entry not visible: '+id);
